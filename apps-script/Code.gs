@@ -138,9 +138,12 @@ function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function role_(pin) {
+// Сотрудники WB входят по имени без ПИНа (имена задаются на сайте, config.js → WB_USERS)
+function role_(pin, user) {
   var p = PropertiesService.getScriptProperties();
   pin = String(pin || '');
+  user = String(user || '').trim();
+  if (!pin && user && user.length <= 30) return 'wb';
   if (pin && pin === p.getProperty('PIN')) return 'owner';
   if (pin && pin === p.getProperty('MANAGER_PIN')) return 'manager';
   if (pin && pin === p.getProperty('WB_PIN')) return 'wb';
@@ -171,7 +174,7 @@ function toRow_(keys, o) {
 }
 
 function doGet(e) {
-  var role = role_(e.parameter.pin);
+  var role = role_(e.parameter.pin, e.parameter.user);
   if (!role) return json_({ ok: false, error: 'pin' });
   var out = {};
   var names = Object.keys(SCHEMA);
@@ -197,7 +200,7 @@ function doPost(e) {
       if (!sk || String(req.key) !== sk) return json_({ ok: false, error: 'key' });
       return json_(leadIn_(req.lead || {}));
     }
-    var role = role_(req.pin);
+    var role = role_(req.pin, req.user);
     if (!role) return json_({ ok: false, error: 'pin' });
     var name = req.sheet;
     if (!validName_(name)) return json_({ ok: false, error: 'sheet' });

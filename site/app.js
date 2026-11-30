@@ -31,13 +31,15 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 let S = { dds: [], cost: [], map: [], kaspi: [], stores: [], leads: [], fact: [], wbfact: [], wbstock: [], opt: [], trucks: [] };
 let outbox = lsGet(LS.outbox, []);
 let pin = lsGet(LS.pin, '');
+let user = lsGet('fnix_user', '');
+const authed = () => !!(pin || user);
 const remote = !!CFG.API_URL;
 let role = lsGet('fnix_role', 'owner');
 const RO = () => remote && (role === 'manager' || role === 'wb');
 const WBONLY = () => remote && role === 'wb';
 const ROLE_KEYS = { manager: ['leads', 'opt'], wb: ['wbfact'] };
 const canEdit = key => !RO() || (ROLE_KEYS[role] || []).includes(key);
-const whoAmI = () => !remote ? 'Владелец' : role === 'wb' ? 'Сотрудник WB' : role === 'manager' ? 'Менеджер' : 'Владелец';
+const whoAmI = () => !remote ? 'Владелец' : role === 'wb' ? (user || 'Сотрудник WB') : role === 'manager' ? 'Менеджер' : 'Владелец';
 let flushing = false;
 
 function normalize(key, rows) {
@@ -63,7 +65,7 @@ function syncStatus() {
 }
 
 async function api(body) {
-  const res = await fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify({ ...body, pin }), headers: { 'Content-Type': 'text/plain;charset=utf-8' } });
+  const res = await fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify({ ...body, pin, user: pin ? '' : user }), headers: { 'Content-Type': 'text/plain;charset=utf-8' } });
   const j = await res.json();
   if (!j.ok) throw new Error(j.error || 'error');
   return j;
@@ -108,9 +110,9 @@ function del(key, ids) {
 async function loadRemote() {
   setSync('busy', 'Загрузка…');
   await flush();
-  const res = await fetch(CFG.API_URL + '?pin=' + encodeURIComponent(pin));
+  const res = await fetch(CFG.API_URL + '?pin=' + encodeURIComponent(pin) + (pin ? '' : '&user=' + encodeURIComponent(user)));
   const j = await res.json();
-  if (!j.ok) { if (j.error === 'pin') { lsSet(LS.pin, ''); showLogin('Неверный ПИН'); return false; } throw new Error(j.error); }
+  if (!j.ok) { if (j.error === 'pin') { lsSet(LS.pin, ''); lsSet('fnix_user', ''); showLogin(pin ? 'Неверный ПИН' : 'Вход по имени пока не включён — обновите скрипт Google'); return false; } throw new Error(j.error); }
   role = j.role || 'owner'; lsSet('fnix_role', role); applyRole();
   Object.entries(SHEETS).forEach(([k, name]) => { S[k] = normalize(k, j.data[name]); });
   const keyOf = Object.fromEntries(Object.entries(SHEETS).map(([k, n]) => [n, k]));
@@ -1212,7 +1214,7 @@ function renderWb() {
 /* ================= Навигация и рендер ================= */
 let current = lsGet('fnix_tab', 'kaspi');
 function showTab(t) {
-  if (WBONLY()) t = 'wb';
+  if (WBONLY() && t !== 'wb') { if (current !== 'wb') t = 'wb'; else { $('#stopModal').classList.remove('hidden'); $('#stopOk').focus(); return; } }
   current = t; lsSet('fnix_tab', t);
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
   $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
@@ -1230,19 +1232,28 @@ function applyRole() {
   document.body.classList.toggle('wbonly', WBONLY());
   if (WBONLY() && current !== 'wb') showTab('wb');
   const b = $('#roleBadge');
-  b.textContent = whoAmI(); b.classList.toggle('hidden', !remote || !pin);
-  $('#logoutBtn').classList.toggle('hidden', !remote || !pin);
+  b.textContent = whoAmI(); b.classList.toggle('hidden', !remote || !authed());
+  $('#logoutBtn').classList.toggle('hidden', !remote || !authed());
 }
 $('#logoutBtn').addEventListener('click', () => {
   if (outbox.length && !confirm(`Не все изменения дошли до Google (${outbox.length}). Всё равно выйти?`)) return;
-  ['fnix_pin', 'fnix_role', 'fnix_state', 'fnix_outbox'].forEach(k => { try { localStorage.removeItem(k); } catch { } });
+  ['fnix_pin', 'fnix_user', 'fnix_role', 'fnix_state', 'fnix_outbox'].forEach(k => { try { localStorage.removeItem(k); } catch { } });
   location.reload();
 });
 function showLogin(msg = '') { $('#login').classList.remove('hidden'); $('#loginErr').textContent = msg; $('#pinInput').focus(); }
+$('#stopOk').addEventListener('click', () => $('#stopModal').classList.add('hidden'));
+$('#stopModal').addEventListener('click', e => { if (e.target.id === 'stopModal') $('#stopModal').classList.add('hidden'); });
+$('#loginUsers').innerHTML = (CFG.WB_USERS || []).map(n => `<button type="button" data-user="${esc(n)}">${esc(n)}</button>`).join('');
+$('#loginUsers').addEventListener('click', async e => {
+  const b = e.target.closest('[data-user]'); if (!b) return;
+  pin = ''; user = b.dataset.user; $('#loginErr').textContent = 'Вход…';
+  try { const ok = await loadRemote(); if (ok !== false) { lsSet('fnix_user', user); lsSet(LS.pin, ''); $('#login').classList.add('hidden'); applyRole(); showTab('wb'); toast('Здравствуйте, ' + user + '!'); } }
+  catch { $('#loginErr').textContent = 'Нет связи с Google. Проверьте интернет.'; }
+});
 $('#loginForm').addEventListener('submit', async e => {
-  e.preventDefault(); pin = $('#pinInput').value.trim(); if (!pin) return;
+  e.preventDefault(); pin = $('#pinInput').value.trim(); if (!pin) return; user = '';
   $('#loginErr').textContent = 'Проверяю…';
-  try { const ok = await loadRemote(); if (ok !== false) { lsSet(LS.pin, pin); $('#login').classList.add('hidden'); applyRole(); toast('Вход: ' + whoAmI().toLowerCase()); } }
+  try { const ok = await loadRemote(); if (ok !== false) { lsSet(LS.pin, pin); lsSet('fnix_user', ''); $('#login').classList.add('hidden'); applyRole(); toast('Вход: ' + whoAmI().toLowerCase()); } }
   catch { $('#loginErr').textContent = 'Нет связи с Google. Проверьте интернет.'; }
 });
 
@@ -1252,7 +1263,7 @@ if (cached) Object.keys(S).forEach(k => S[k] = normalize(k, cached[k]));
 applyRole();
 showTab(current);
 if (!remote) syncStatus();
-else if (!pin) showLogin();
+else if (!authed()) showLogin();
 else loadRemote().catch(() => syncStatus());
 window.addEventListener('online', flush);
 

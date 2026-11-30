@@ -32,12 +32,49 @@
   <div class="login-card">
     <div class="login-tree">🎄</div>
     <h1>FNIX Ёлки</h1>
-    <p>Введите ПИН-код</p>
+    <p>Кто входит?</p>
+    <div id="loginUsers" class="login-users"></div>
+    <div class="login-sep"><span>или по ПИН-коду</span></div>
     <form id="loginForm">
       <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="••••••">
       <button class="btn gold" type="submit">Войти</button>
     </form>
     <div id="loginErr" class="err"></div>
+  </div>
+</div>
+
+<div id="stopModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="stopText">
+  <div class="stop-card">
+    <svg viewBox="0 0 220 200" width="220" height="200" aria-hidden="true">
+        <defs>
+          <radialGradient id="pgBody" cx="40%" cy="30%" r="75%"><stop offset="0" stop-color="#4a5566"/><stop offset=".6" stop-color="#1b222c"/><stop offset="1" stop-color="#0a0e14"/></radialGradient>
+          <radialGradient id="pgBelly" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#eef2f6"/><stop offset="1" stop-color="#c7d0da"/></radialGradient>
+          <linearGradient id="pgBeak" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd25a"/><stop offset="1" stop-color="#f08a1c"/></linearGradient>
+          <linearGradient id="pgSign" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a52"/><stop offset="1" stop-color="#c81f1a"/></linearGradient>
+          <linearGradient id="pgPole" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d97a3"/><stop offset=".5" stop-color="#e3e8ee"/><stop offset="1" stop-color="#8d97a3"/></linearGradient>
+          <linearGradient id="pgGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3442"/><stop offset="1" stop-color="#05080c"/></linearGradient>
+        </defs>
+        <ellipse cx="112" cy="190" rx="80" ry="8" fill="#000" opacity=".35"/>
+        <g class="pg-sign">
+          <rect x="44" y="70" width="7" height="118" rx="3" fill="url(#pgPole)"/>
+          <polygon points="27,22 68,22 92,46 92,82 68,106 27,106 3,82 3,46" fill="#fff"/>
+          <polygon points="29,26 66,26 88,48 88,80 66,102 29,102 7,80 7,48" fill="url(#pgSign)"/>
+          <text x="47.5" y="72" text-anchor="middle" font-family="Unbounded,Arial Black,sans-serif" font-weight="800" font-size="21" fill="#fff">STOP</text>
+        </g>
+        <g class="pg-body">
+          <ellipse cx="145" cy="118" rx="52" ry="68" fill="url(#pgBody)"/>
+          <ellipse cx="145" cy="128" rx="38" ry="54" fill="url(#pgBelly)"/>
+          <g class="pg-wing"><path d="M190 100 q24 20 16 58 q-12 -6 -20 -30 z" fill="url(#pgBody)"/></g>
+          <path d="M98 108 q-14 18 -6 44 q10 -4 14 -26 z" fill="url(#pgBody)"/>
+          <ellipse cx="128" cy="185" rx="14" ry="6" fill="#f08a1c"/><ellipse cx="162" cy="185" rx="14" ry="6" fill="#f08a1c"/>
+          <path d="M118 60 h56 q4 0 4 4 v6 q0 14 -14 14 h-6 q-10 0 -12 -10 h-0 q-2 10 -12 10 h-6 q-14 0 -14 -14 v-6 q0 -4 4 -4z" fill="url(#pgGlass)" stroke="#000" stroke-width="2"/>
+          <path d="M124 64 l10 0 l-8 12z M152 64 l10 0 l-8 12z" fill="#fff" opacity=".35"/>
+          <path d="M128 86 q17 14 34 0 q-8 10 -17 10 q-9 0 -17 -10z" fill="url(#pgBeak)"/>
+        </g>
+      </svg>
+    <h2 id="stopText">Вам запрещено смотреть эту инфу</h2>
+    <p>Ваш доступ — только вкладка «План WB».</p>
+    <button class="btn gold" id="stopOk">Понятно, вернуться</button>
   </div>
 </div>
 

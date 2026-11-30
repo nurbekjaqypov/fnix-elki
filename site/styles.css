@@ -304,8 +304,28 @@ tr.today td{background:rgba(232,194,107,.07)}
 .tabs button.active,.tabs button.active:hover{color:#1b1406;background:linear-gradient(180deg,var(--gold2),var(--gold))}
 
 /* Роль сотрудника WB: только вкладка «План WB» */
-body.wbonly #tabs button:not([data-tab="wb"]){display:none}
+body.wbonly #tabs button:not([data-tab="wb"]){opacity:.55}
 body.wbonly .wb-owner{display:none!important}
 body.ro:not(.wbonly) .wb-edit{display:none}
 .wb-cell{white-space:nowrap;font-variant-numeric:tabular-nums}
 .wb-cell.ok{color:var(--green)}.wb-cell.bad{color:var(--red)}.wb-cell.fut{color:var(--muted)}
+
+/* Вход по имени */
+.login-users{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.login-users button{font:700 16px Manrope,system-ui,sans-serif;color:var(--text);background:rgba(4,14,24,.55);border:1px solid var(--card-b);
+  border-radius:12px;padding:12px;cursor:pointer;transition:.15s}
+.login-users button:hover{border-color:var(--gold);background:rgba(232,194,107,.12)}
+.login-sep{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:4px 0 12px}
+.login-sep::before,.login-sep::after{content:"";flex:1;height:1px;background:var(--card-b)}
+/* Пингвин «стоп» */
+.stop-card{background:#0f2337;border:1px solid var(--card-b);border-radius:22px;padding:24px 28px;text-align:center;width:min(400px,100%);
+  animation:stopIn .35s cubic-bezier(.2,1.4,.4,1)}
+.stop-card h2{font-family:Unbounded,sans-serif;font-size:19px;margin:8px 0 6px;color:#ff8a80}
+.stop-card p{color:var(--muted);margin:0 0 16px;font-size:14px}
+.stop-card .pg-wing{transform-origin:190px 104px;animation:pgWave .9s ease-in-out infinite alternate}
+.stop-card .pg-sign{transform-origin:47px 188px;animation:pgSign 1.8s ease-in-out infinite alternate}
+@keyframes stopIn{from{transform:scale(.7);opacity:0}}
+@keyframes pgWave{from{transform:rotate(-8deg)}to{transform:rotate(14deg)}}
+@keyframes pgSign{from{transform:rotate(-2deg)}to{transform:rotate(2deg)}}
+@media (prefers-reduced-motion:reduce){.stop-card,.stop-card .pg-wing,.stop-card .pg-sign{animation:none}}
+.login form .btn{justify-content:center}
