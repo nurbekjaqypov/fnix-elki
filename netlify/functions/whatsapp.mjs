@@ -11,7 +11,7 @@
 //   META_TOKEN       — необязательно: токен с правом ads_read, чтобы подставлять название кампании
 import crypto from 'node:crypto';
 
-const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbxcViureBiW6OZHWny20G7Wpl1E_-ry1CwNu5V4mUHcalkxykajc1oGyoQ2TQGCJ31K/exec';
+const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbz6Lbngc71TvhsmJcGdnTLor2qyf7S0Yj7C-0qFflJAdFscRFDfOyWqVwu-hy5GIjG3/exec';
 
 export const config = { path: '/api/whatsapp' };
 
