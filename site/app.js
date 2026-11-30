@@ -1101,7 +1101,7 @@ const wbDays = (() => { const out = []; if (!WB.start) return out; let d = new D
 const wbStock = m => { const r = S.wbstock.find(x => x.model === m); return r ? num(r.stock) : (WB.stock[m] || 0); };
 function wbFactMap() { const f = {}; S.wbfact.forEach(r => { (f[r.date] ||= {})[r.model] = num(r.qty); }); return f; }
 // План по модели на каждый день: остаток на начало дня / оставшиеся дни (с округлением вверх).
-// До «сегодня» учитывается факт; дальше считается, что план будет выполнен.
+// Учитывается внесённый факт; по дням, где факт ещё не внесён (его вносят на следующий день), считается, что план выполнен.
 function wbSchedule(m, fm, cut) {
   let rest = wbStock(m); const rows = [];
   wbDays.forEach((d, i) => {
@@ -1109,13 +1109,15 @@ function wbSchedule(m, fm, cut) {
     const fact = fm[d]?.[m];
     const has = fact !== undefined && d <= cut;
     rows.push({ d, plan, fact: has ? fact : undefined, restStart: rest });
-    rest -= has ? fact : (d < cut ? 0 : plan);
+    rest -= has ? fact : plan;
   });
   return rows;
 }
 const wbCut = () => { const t = today(); return !wbDays.length ? t : t < wbDays[0] ? wbDays[0] : t > wbDays[wbDays.length - 1] ? wbDays[wbDays.length - 1] : t; };
 const wbDateEl = $('#wbDate');
-if (wbDays.length) { wbDateEl.min = wbDays[0]; wbDateEl.max = wbDays[wbDays.length - 1]; wbDateEl.value = wbCut(); }
+const wbYesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); const y = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  return !wbDays.length ? y : y < wbDays[0] ? wbDays[0] : y > wbDays[wbDays.length - 1] ? wbDays[wbDays.length - 1] : y; };
+if (wbDays.length) { wbDateEl.min = wbDays[0]; wbDateEl.max = wbDays[wbDays.length - 1]; wbDateEl.value = wbYesterday(); }
 wbDateEl.addEventListener('change', () => fillWbGrid());
 function fillWbGrid() {
   const d = wbDateEl.value, fm = wbFactMap(), cut = d > wbCut() ? d : wbCut();
@@ -1168,14 +1170,18 @@ function renderWb() {
   const rest = stock - sold;
   const todayPlan = WM.reduce((a, m) => a + (sch[m].find(x => x.d === cut)?.plan || 0), 0);
   const todayFact = fm[cut] ? Object.values(fm[cut]).reduce((a, b) => a + b, 0) : null;
-  const daysLeft = wbDays.filter(d => d >= cut).length - (fm[cut] ? 1 : 0);
-  const idealSoldByCut = WM.reduce((a, m) => a + Math.round(wbStock(m) * wbDays.filter(d => d < cut || (d === cut && fm[cut])).length / wbDays.length), 0);
+  const daysLeft = wbDays.filter(d => !fm[d]).length;
+  const idealSoldByCut = WM.reduce((a, m) => a + Math.round(wbStock(m) * wbDays.filter(d => fm[d] && d <= cut).length / wbDays.length), 0);
   const cls = sold >= idealSoldByCut ? 'pos' : 'neg';
+  const yd = wbYesterday(), ydPlan = WM.reduce((a, m) => a + (sch[m].find(x => x.d === yd)?.plan || 0), 0);
+  const ydFact = fm[yd] ? Object.values(fm[yd]).reduce((a, b) => a + b, 0) : null;
+  const missing = wbDays.filter(d => d < today() && !fm[d]);
   $('#wbKpis').innerHTML =
-    kpi('Сегодня: план / факт', `${fmtN(todayPlan)} / ${todayFact === null ? '—' : fmtN(todayFact)}`, ruDate(cut)) +
+    kpi(`${ruDate(yd).slice(0, 5)}: план / факт`, `${fmtN(ydPlan)} / ${ydFact === null ? '—' : fmtN(ydFact)}`, ydFact === null ? '<span class="neg">факт ещё не внесён</span>' : `<span class="${ydFact >= ydPlan ? 'pos' : 'neg'}">${pct(ydFact, ydPlan)}</span>`) +
+    kpi('План на сегодня', `${fmtN(todayPlan)} шт`, ruDate(cut) + (missing.length ? ` · без факта: ${missing.map(d => d.slice(8, 10) + '.' + d.slice(5, 7)).join(', ')}` : '')) +
     kpi('Продано всего', fmtN(sold), `<span class="${cls}">по графику ${fmtN(idealSoldByCut)} (${sold - idealSoldByCut >= 0 ? '+' : ''}${fmtN(sold - idealSoldByCut)})</span>`) +
     kpi('Осталось на WB', `${fmtN(rest)} шт`, `из ${fmtN(stock)} · распродано ${pct(sold, stock)}`, 'hl') +
-    kpi('Нужный темп', daysLeft > 0 ? `${fmtN(Math.ceil(rest / daysLeft))} шт/день` : '—', `дней осталось: ${Math.max(daysLeft, 0)} (до ${ruDate(WB.end)})`);
+    kpi('Нужный темп', daysLeft > 0 ? `${fmtN(Math.ceil(rest / daysLeft))} шт/день` : '—', `дней без факта: ${Math.max(daysLeft, 0)} (до ${ruDate(WB.end)})`);
   // график остатка
   const labels = wbDays.map(d => d.slice(8, 10) + '.' + d.slice(5, 7));
   let r1 = stock; const ideal = wbDays.map((d, i) => Math.round(stock - stock * (i + 1) / wbDays.length));
