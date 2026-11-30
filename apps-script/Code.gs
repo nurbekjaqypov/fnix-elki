@@ -42,7 +42,11 @@ var SCHEMA = {
 };
 
 var HISTORY = 'ДДС_История';
-var MANAGER_SHEETS = { 'Лиды': true, 'Опт': true };   // что может менять менеджер
+var ROLE_SHEETS = {                                   // что может менять каждая роль (владелец — всё)
+  manager: { 'Лиды': true, 'Опт': true },
+  wb: { 'WBФакт': true }
+};
+var WB_ONLY = { 'WBФакт': true, 'WBОстатки': true };   // что видит сотрудник WB
 var PROTECTED = { 'ДДС': true };     // листы, где записи не удаляются физически
 var BACKUP_FOLDER = 'FNIX Ёлки — бэкапы';
 var BACKUP_KEEP = 1;     // хранить только последнюю копию
@@ -61,6 +65,11 @@ function setup() {
     do { mpin = String(Math.floor(100000 + Math.random() * 900000)); } while (mpin === pin);
     props.setProperty('MANAGER_PIN', mpin);
   }
+  var wpin = props.getProperty('WB_PIN');
+  if (!wpin) {
+    do { wpin = String(Math.floor(100000 + Math.random() * 900000)); } while (wpin === pin || wpin === mpin);
+    props.setProperty('WB_PIN', wpin);
+  }
   var skey = props.getProperty('SERVER_KEY');
   if (!skey) {
     skey = Utilities.getUuid().replace(/-/g, '');
@@ -72,6 +81,7 @@ function setup() {
   ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(3).create();
   Logger.log('Готово. Ваш ПИН (полный доступ): ' + pin);
   Logger.log('ПИН менеджера (видит всё, меняет только Опт и лиды): ' + mpin);
+  Logger.log('ПИН сотрудника WB (видит и меняет только «План WB»): ' + wpin);
   Logger.log('Ключ сервера для Netlify (SERVER_KEY): ' + skey);
 }
 
@@ -133,6 +143,7 @@ function role_(pin) {
   pin = String(pin || '');
   if (pin && pin === p.getProperty('PIN')) return 'owner';
   if (pin && pin === p.getProperty('MANAGER_PIN')) return 'manager';
+  if (pin && pin === p.getProperty('WB_PIN')) return 'wb';
   return null;
 }
 
@@ -169,6 +180,7 @@ function doGet(e) {
     if (names.indexOf(nm) < 0 && validName_(nm) && s.getRange(1, 1).getValue() === 'ID') names.push(nm);
   });
   names.forEach(function (name) {
+    if (role === 'wb' && !WB_ONLY[name]) return;          // сотрудник WB не получает остальные данные
     if (name !== HISTORY) out[name] = rows_(name);
   });
   return json_({ ok: true, role: role, data: out });
@@ -189,7 +201,7 @@ function doPost(e) {
     if (!role) return json_({ ok: false, error: 'pin' });
     var name = req.sheet;
     if (!validName_(name)) return json_({ ok: false, error: 'sheet' });
-    if (role !== 'owner' && !MANAGER_SHEETS[name]) return json_({ ok: false, error: 'forbidden' });
+    if (role !== 'owner' && !(ROLE_SHEETS[role] || {})[name]) return json_({ ok: false, error: 'forbidden' });
     if (req.action === 'upsert') return json_(upsert_(name, req.rows || []));
     if (req.action === 'delete') return json_(remove_(name, req.ids || []));
     return json_({ ok: false, error: 'action' });

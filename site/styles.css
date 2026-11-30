@@ -302,3 +302,10 @@ tr.today td{background:rgba(232,194,107,.07)}
 .brand-name{filter:drop-shadow(0 2px 6px rgba(0,0,0,.55))}
 .sync{background:rgba(5,14,26,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#d5e0ea}
 .tabs button.active,.tabs button.active:hover{color:#1b1406;background:linear-gradient(180deg,var(--gold2),var(--gold))}
+
+/* Роль сотрудника WB: только вкладка «План WB» */
+body.wbonly #tabs button:not([data-tab="wb"]){display:none}
+body.wbonly .wb-owner{display:none!important}
+body.ro:not(.wbonly) .wb-edit{display:none}
+.wb-cell{white-space:nowrap;font-variant-numeric:tabular-nums}
+.wb-cell.ok{color:var(--green)}.wb-cell.bad{color:var(--red)}.wb-cell.fut{color:var(--muted)}

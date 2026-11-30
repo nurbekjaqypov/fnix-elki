@@ -61,6 +61,7 @@
     <button data-tab="opt">Опт · лиды</button>
     <button data-tab="trucks">Фуры</button>
     <button data-tab="plan">План продаж</button>
+    <button data-tab="wb">План WB</button>
   </nav>
 </header>
 
@@ -254,6 +255,36 @@
 
 <!-- ===== Фуры ===== -->
 <!-- ===== План продаж ===== -->
+<!-- ===== План WB ===== -->
+<section id="tab-wb" class="tab">
+  <div class="card wb-edit">
+    <div class="card-head"><h3>Факт продаж WB за день</h3>
+      <button type="button" class="robot-btn" id="wbVoiceBtn" aria-label="Голосовой помощник" title="Голосовой помощник — нажмите и говорите"></button></div>
+    <div class="voice-box">
+      <input id="wbVoiceText" placeholder="Скажите или напишите: «G210 двести, G180 сто десять, SG180 пятьдесят»" autocomplete="off">
+      <button type="button" class="btn ghost sm" id="wbVoiceParse">Разобрать</button>
+    </div>
+    <div id="wbVoiceStatus" class="hint hidden"></div>
+    <div class="plan-day-head">
+      <label>Дата <input type="date" id="wbDate"></label>
+      <span id="wbDayInfo" class="hint"></span>
+    </div>
+    <div id="wbGrid" class="plan-grid"></div>
+    <div class="form-actions"><button class="btn gold" id="wbSave">Сохранить день</button><button class="btn ghost" id="wbClear" type="button">Очистить</button></div>
+  </div>
+  <div class="kpis" id="wbKpis"></div>
+  <div class="grid2">
+    <div class="card"><h3>Остаток на WB: по плану и по факту, шт</h3><div class="chart-box"><canvas id="wbChart"></canvas></div></div>
+    <div class="card"><h3>По моделям</h3><div class="table-wrap"><table id="wbModels"></table></div></div>
+  </div>
+  <div class="card"><h3>План и факт по дням</h3><p class="hint" style="margin-top:-6px">В клетке: факт / план. План на оставшиеся дни пересчитывается сам: недопродажу добавляет к следующим дням, перепродажу — вычитает.</p><div class="table-wrap"><table id="wbDays"></table></div></div>
+  <div class="card owner-only wb-owner">
+    <div class="card-head"><h3>Остатки на WB (начальные)</h3><button class="btn ghost sm" id="wbStockSave">Сохранить остатки</button></div>
+    <p class="hint" id="wbStockNote"></p>
+    <div id="wbStockGrid" class="plan-grid"></div>
+  </div>
+</section>
+
 <section id="tab-plan" class="tab">
   <div class="card owner-only">
     <div class="card-head"><h3>Факт продаж за день</h3>
@@ -354,6 +385,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="config.js"></script>
 <script src="plan.js"></script>
+<script src="wbplan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

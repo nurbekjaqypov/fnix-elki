@@ -5,7 +5,7 @@ const CFG = window.CONFIG || {};
 const COMM = CFG.KASPI_COMMISSION ?? 0.12;
 const TAX = CFG.TAX_RATE ?? 0.03;
 const TAXL = 'Налог ' + +(TAX * 100).toFixed(2) + '%';
-const SHEETS = { dds: 'ДДС', cost: 'Себестоимость', map: 'Сопоставление', kaspi: 'Kaspi', stores: 'Магазины', leads: 'Лиды', fact: 'ПланФакт', opt: 'Опт', trucks: 'Фуры' };
+const SHEETS = { dds: 'ДДС', cost: 'Себестоимость', map: 'Сопоставление', kaspi: 'Kaspi', stores: 'Магазины', leads: 'Лиды', fact: 'ПланФакт', wbfact: 'WBФакт', wbstock: 'WBОстатки', opt: 'Опт', trucks: 'Фуры' };
 const NUMS = ['amount', 'cost', 'sum', 'qty', 'logistics', 'goodsSum', 'driver', 'customs', 'border'];
 const LS = { state: 'fnix_state', outbox: 'fnix_outbox', pin: 'fnix_pin', period: 'fnix_period' };
 const CHANNELS = ['Kaspi', 'Опт', 'WB', 'Общее'];
@@ -28,15 +28,16 @@ const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JS
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
 
 /* ================= Хранилище ================= */
-let S = { dds: [], cost: [], map: [], kaspi: [], stores: [], leads: [], fact: [], opt: [], trucks: [] };
+let S = { dds: [], cost: [], map: [], kaspi: [], stores: [], leads: [], fact: [], wbfact: [], wbstock: [], opt: [], trucks: [] };
 let outbox = lsGet(LS.outbox, []);
 let pin = lsGet(LS.pin, '');
 const remote = !!CFG.API_URL;
 let role = lsGet('fnix_role', 'owner');
-const RO = () => remote && role === 'manager';
-const MANAGER_KEYS = ['leads', 'opt'];
-const canEdit = key => !RO() || MANAGER_KEYS.includes(key);
-const whoAmI = () => RO() ? 'Менеджер' : 'Владелец';
+const RO = () => remote && (role === 'manager' || role === 'wb');
+const WBONLY = () => remote && role === 'wb';
+const ROLE_KEYS = { manager: ['leads', 'opt'], wb: ['wbfact'] };
+const canEdit = key => !RO() || (ROLE_KEYS[role] || []).includes(key);
+const whoAmI = () => !remote ? 'Владелец' : role === 'wb' ? 'Сотрудник WB' : role === 'manager' ? 'Менеджер' : 'Владелец';
 let flushing = false;
 
 function normalize(key, rows) {
@@ -89,14 +90,14 @@ async function flush() {
 function queue(op) { outbox.push(op); persist(); flush(); }
 
 function put(key, rows, silent) {
-  if (!canEdit(key)) { toast('Менеджер может менять только вкладку «Опт · лиды»'); return; }
+  if (!canEdit(key)) { toast('Нет доступа к изменению этих данных'); return; }
   const idx = new Map(S[key].map((r, i) => [r.id, i]));
   rows.forEach(r => { if (idx.has(r.id)) S[key][idx.get(r.id)] = r; else { idx.set(r.id, S[key].length); S[key].push(r); } });
   for (let i = 0; i < rows.length; i += 800) queue({ action: 'upsert', sheet: SHEETS[key], rows: rows.slice(i, i + 800) });
   persist(); if (!silent) render();
 }
 function del(key, ids) {
-  if (!canEdit(key)) { toast('Менеджер может менять только вкладку «Опт · лиды»'); return; }
+  if (!canEdit(key)) { toast('Нет доступа к изменению этих данных'); return; }
   const set = new Set(ids);
   if (key === 'dds') S.dds.forEach(r => { if (set.has(r.id)) r.deleted = nowIso(); });
   else S[key] = S[key].filter(r => !set.has(r.id));
@@ -1013,9 +1014,9 @@ function normModels(text) {
   rep.forEach(([a, b]) => { t = t.replace(a, b); });
   return t.replace(/(x?s?g)\s+(\d{3})/g, '$1$2').replace(/lux ([ab])\s*(\d{3})/g, 'LUX $1 $2');
 }
-function parsePlanLocal(text) {
+function parsePlanLocal(text, list = PM) {
   const t = normModels(text), out = {};
-  const models = [...PM].sort((a, b) => b.length - a.length);
+  const models = [...list].sort((a, b) => b.length - a.length);
   const re = /(lux [ab] \d{3}|x?s?g\d{3})\s*(?:[-—–:=]|\sпо\s)?\s*([^,]*?)(?=\s(?:lux [ab] \d{3}|x?s?g\d{3})|,|$)/gi;
   let m;
   while ((m = re.exec(t))) {
@@ -1091,9 +1092,121 @@ function renderPlan() {
       return `<tr class="${cur ? 'today' : ''}"><td>${n}${cur ? ' <span class="tag today">сейчас</span>' : ''}</td><td class="n">${fmtN(p)}</td><td class="n">${started ? fmtN(f) : '—'}</td><td>${started ? bar(f, p) : ''}</td><td class="n">${started ? pct(f, p) : '—'}</td><td class="n">${fmt(pp)}</td><td class="n">${started ? fmt(fp) : '—'}</td></tr>`; }).join('') + '</tbody>';
 }
 
+
+/* ================= План WB ================= */
+const WB = window.WBPLAN || { start: '', end: '', models: [], stock: {} };
+const WM = WB.models;
+const wbDays = (() => { const out = []; if (!WB.start) return out; let d = new Date(WB.start + 'T00:00:00'); const e = new Date(WB.end + 'T00:00:00');
+  while (d <= e) { out.push(new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10)); d.setDate(d.getDate() + 1); } return out; })();
+const wbStock = m => { const r = S.wbstock.find(x => x.model === m); return r ? num(r.stock) : (WB.stock[m] || 0); };
+function wbFactMap() { const f = {}; S.wbfact.forEach(r => { (f[r.date] ||= {})[r.model] = num(r.qty); }); return f; }
+// План по модели на каждый день: остаток на начало дня / оставшиеся дни (с округлением вверх).
+// До «сегодня» учитывается факт; дальше считается, что план будет выполнен.
+function wbSchedule(m, fm, cut) {
+  let rest = wbStock(m); const rows = [];
+  wbDays.forEach((d, i) => {
+    const n = wbDays.length - i, plan = rest > 0 ? Math.ceil(rest / n) : 0;
+    const fact = fm[d]?.[m];
+    const has = fact !== undefined && d <= cut;
+    rows.push({ d, plan, fact: has ? fact : undefined, restStart: rest });
+    rest -= has ? fact : (d < cut ? 0 : plan);
+  });
+  return rows;
+}
+const wbCut = () => { const t = today(); return !wbDays.length ? t : t < wbDays[0] ? wbDays[0] : t > wbDays[wbDays.length - 1] ? wbDays[wbDays.length - 1] : t; };
+const wbDateEl = $('#wbDate');
+if (wbDays.length) { wbDateEl.min = wbDays[0]; wbDateEl.max = wbDays[wbDays.length - 1]; wbDateEl.value = wbCut(); }
+wbDateEl.addEventListener('change', () => fillWbGrid());
+function fillWbGrid() {
+  const d = wbDateEl.value, fm = wbFactMap(), cut = d > wbCut() ? d : wbCut();
+  const dayF = fm[d] || {};
+  let pt = 0;
+  $('#wbGrid').innerHTML = WM.map(m => { const row = wbSchedule(m, fm, cut).find(x => x.d === d); const p = row ? row.plan : 0; pt += p; const v = dayF[m];
+    const cls = v === undefined ? '' : v >= p ? 'done' : 'below';
+    return `<label class="plan-cell ${cls}"><span class="m">${esc(m)} <small>план ${fmtN(p)}</small></span><input type="number" min="0" step="1" inputmode="numeric" data-m="${esc(m)}" value="${v ?? ''}" placeholder="0"></label>`; }).join('');
+  const ft = Object.values(dayF).reduce((a, b) => a + b, 0);
+  $('#wbDayInfo').textContent = `${ruDate(d)}: план ${fmtN(pt)} шт` + (fm[d] ? ` · факт ${fmtN(ft)} шт (${pct(ft, pt)})` : ' · факт не внесён');
+}
+$('#wbGrid').addEventListener('input', () => { const t = $$('#wbGrid input').reduce((a, i) => a + num(i.value), 0); $('#wbDayInfo').textContent = `${ruDate(wbDateEl.value)}: вводится ${fmtN(t)} шт`; });
+$('#wbClear').addEventListener('click', () => $$('#wbGrid input').forEach(i => i.value = ''));
+$('#wbSave').addEventListener('click', () => {
+  const d = wbDateEl.value; if (!d) return toast('Выберите дату');
+  const old = wbFactMap()[d] || {};
+  const rows = $$('#wbGrid input').filter(i => i.value !== '' || old[i.dataset.m] !== undefined)
+    .map(i => ({ id: d + '_' + i.dataset.m, date: d, model: i.dataset.m, qty: Math.max(0, Math.round(num(i.value))), updated: nowIso(), by: whoAmI() }));
+  if (!rows.length) return toast('Введите хотя бы одну модель');
+  put('wbfact', rows); toast(`Сохранено: ${ruDate(d)}, ${fmtN(rows.reduce((a, r) => a + r.qty, 0))} шт. План на следующие дни пересчитан.`);
+});
+async function wbVoiceFill(text) {
+  text = String(text || '').trim(); if (!text) return;
+  const st = $('#wbVoiceStatus'); st.classList.remove('hidden'); st.textContent = 'Разбираю…';
+  let r = null, how = 'сайт';
+  try { const res = await fetch('/api/parse-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, today: today(), models: WM }) });
+    const j = await res.json(); if (j.ok && j.fields?.qty && Object.keys(j.fields.qty).length) { r = j.fields; how = 'ИИ'; } } catch { }
+  if (!r) r = parsePlanLocal(text, WM);
+  if (r.date && wbDays.includes(r.date) && r.date !== wbDateEl.value) { wbDateEl.value = r.date; fillWbGrid(); }
+  let n = 0;
+  Object.entries(r.qty || {}).forEach(([m, q]) => { const i = $(`#wbGrid input[data-m="${CSS.escape(m)}"]`); if (i && q !== null) { i.value = Math.round(num(q)); i.classList.add('filled'); setTimeout(() => i.classList.remove('filled'), 2500); n++; } });
+  $('#wbGrid').dispatchEvent(new Event('input'));
+  st.textContent = n ? `«${text}» → заполнено моделей: ${n} (${how}). Проверьте и нажмите «Сохранить день».` : `«${text}» — не нашёл моделей. Говорите так: «G210 двести, G180 сто».`;
+}
+$('#wbVoiceBtn').innerHTML = $('#voiceBtn').innerHTML;
+$('#wbVoiceParse').addEventListener('click', () => wbVoiceFill($('#wbVoiceText').value));
+$('#wbVoiceText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); wbVoiceFill($('#wbVoiceText').value); } });
+attachVoice($('#wbVoiceBtn'), $('#wbVoiceText'), $('#wbVoiceStatus'), wbVoiceFill);
+$('#wbStockSave').addEventListener('click', () => {
+  const rows = $$('#wbStockGrid input').map(i => ({ id: i.dataset.m, model: i.dataset.m, stock: Math.max(0, Math.round(num(i.value))), updated: nowIso() }));
+  put('wbstock', rows); toast('Остатки сохранены, план пересчитан');
+});
+
+function renderWb() {
+  if (!wbDays.length) return;
+  if (document.activeElement?.closest?.('#wbGrid') == null) fillWbGrid();
+  const fm = wbFactMap(), cut = wbCut(), sch = {}; WM.forEach(m => sch[m] = wbSchedule(m, fm, cut));
+  const stock = WM.reduce((a, m) => a + wbStock(m), 0);
+  const sold = WM.reduce((a, m) => a + sch[m].reduce((s, x) => s + (x.fact || 0), 0), 0);
+  const rest = stock - sold;
+  const todayPlan = WM.reduce((a, m) => a + (sch[m].find(x => x.d === cut)?.plan || 0), 0);
+  const todayFact = fm[cut] ? Object.values(fm[cut]).reduce((a, b) => a + b, 0) : null;
+  const daysLeft = wbDays.filter(d => d >= cut).length - (fm[cut] ? 1 : 0);
+  const idealSoldByCut = WM.reduce((a, m) => a + Math.round(wbStock(m) * wbDays.filter(d => d < cut || (d === cut && fm[cut])).length / wbDays.length), 0);
+  const cls = sold >= idealSoldByCut ? 'pos' : 'neg';
+  $('#wbKpis').innerHTML =
+    kpi('Сегодня: план / факт', `${fmtN(todayPlan)} / ${todayFact === null ? '—' : fmtN(todayFact)}`, ruDate(cut)) +
+    kpi('Продано всего', fmtN(sold), `<span class="${cls}">по графику ${fmtN(idealSoldByCut)} (${sold - idealSoldByCut >= 0 ? '+' : ''}${fmtN(sold - idealSoldByCut)})</span>`) +
+    kpi('Осталось на WB', `${fmtN(rest)} шт`, `из ${fmtN(stock)} · распродано ${pct(sold, stock)}`, 'hl') +
+    kpi('Нужный темп', daysLeft > 0 ? `${fmtN(Math.ceil(rest / daysLeft))} шт/день` : '—', `дней осталось: ${Math.max(daysLeft, 0)} (до ${ruDate(WB.end)})`);
+  // график остатка
+  const labels = wbDays.map(d => d.slice(8, 10) + '.' + d.slice(5, 7));
+  let r1 = stock; const ideal = wbDays.map((d, i) => Math.round(stock - stock * (i + 1) / wbDays.length));
+  let r2 = stock; const fact = wbDays.map(d => { if (!fm[d] || d > cut) return null; r2 -= Object.values(fm[d]).reduce((a, b) => a + b, 0); return r2; });
+  const qOpts = { ...chartOpts, plugins: { ...chartOpts.plugins, tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${fmtN(c.raw)} шт` } } }, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } };
+  chart('wbChart', { type: 'line', data: { labels, datasets: [
+    { label: 'Остаток по исходному плану', data: ideal, borderColor: '#e8c26b', backgroundColor: 'rgba(232,194,107,.12)', fill: true, pointRadius: 0, tension: 0 },
+    { label: 'Остаток по факту', data: fact, borderColor: '#4cc28a', backgroundColor: '#4cc28a', pointRadius: 3, tension: 0 }] }, options: qOpts });
+  // по моделям
+  $('#wbModels').innerHTML = `<thead><tr><th>Модель</th><th class="n">Было</th><th class="n">Продано</th><th class="n">Осталось</th><th class="n">План сегодня</th><th>Распродано</th></tr></thead><tbody>` +
+    WM.map(m => { const st = wbStock(m), so = sch[m].reduce((s, x) => s + (x.fact || 0), 0), p = sch[m].find(x => x.d === cut)?.plan || 0;
+      return `<tr><td><b>${esc(m)}</b></td><td class="n">${fmtN(st)}</td><td class="n">${fmtN(so)}</td><td class="n">${fmtN(st - so)}</td><td class="n">${fmtN(p)}</td><td><div class="pbar"><i style="width:${Math.min(100, st ? so / st * 100 : 0)}%"></i></div></td></tr>`; }).join('') +
+    `<tr><td><b>Итого</b></td><td class="n"><b>${fmtN(stock)}</b></td><td class="n"><b>${fmtN(sold)}</b></td><td class="n"><b>${fmtN(rest)}</b></td><td class="n"><b>${fmtN(todayPlan)}</b></td><td><div class="pbar"><i style="width:${Math.min(100, stock ? sold / stock * 100 : 0)}%"></i></div></td></tr></tbody>`;
+  // по дням
+  $('#wbDays').innerHTML = `<thead><tr><th>Дата</th>${WM.map(m => `<th class="n">${esc(m)}</th>`).join('')}<th class="n">Итого</th></tr></thead><tbody>` +
+    wbDays.map(d => { let tp = 0, tf = 0, anyF = false;
+      const cells = WM.map(m => { const x = sch[m].find(y => y.d === d); tp += x.plan; if (x.fact !== undefined) { tf += x.fact; anyF = true; }
+        const c = x.fact === undefined ? 'fut' : x.fact >= x.plan ? 'ok' : 'bad';
+        return `<td class="n wb-cell ${c}">${x.fact === undefined ? '— / ' + fmtN(x.plan) : fmtN(x.fact) + ' / ' + fmtN(x.plan)}</td>`; }).join('');
+      const c = !anyF ? 'fut' : tf >= tp ? 'ok' : 'bad';
+      return `<tr class="${d === cut ? 'today' : ''}"><td>${ruDate(d)}${d === cut ? ' <span class="tag today">сегодня</span>' : ''}</td>${cells}<td class="n wb-cell ${c}"><b>${anyF ? fmtN(tf) : '—'} / ${fmtN(tp)}</b></td></tr>`; }).join('') + '</tbody>';
+  // остатки (владелец)
+  $('#wbStockNote').textContent = (WB.note ? 'По скрину: ' + WB.note + ' ' : '') + 'Если остатки изменились (например, вернулись возвраты) — поправьте и сохраните, план пересчитается.';
+  if (document.activeElement?.closest?.('#wbStockGrid') == null)
+    $('#wbStockGrid').innerHTML = WM.map(m => `<label class="plan-cell"><span class="m">${esc(m)} <small>шт</small></span><input type="number" min="0" step="1" data-m="${esc(m)}" value="${wbStock(m)}"></label>`).join('');
+}
+
 /* ================= Навигация и рендер ================= */
 let current = lsGet('fnix_tab', 'kaspi');
 function showTab(t) {
+  if (WBONLY()) t = 'wb';
   current = t; lsSet('fnix_tab', t);
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
   $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
@@ -1102,12 +1215,14 @@ function showTab(t) {
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 function render() {
   fillDatalists();
-  ({ plan: renderPlan, kaspi: renderKaspi, cost: renderCost, dds: renderDds, pnl: renderPnl, opt: renderOpt, trucks: renderTrucks })[current]();
+  ({ wb: renderWb, plan: renderPlan, kaspi: renderKaspi, cost: renderCost, dds: renderDds, pnl: renderPnl, opt: renderOpt, trucks: renderTrucks })[current]();
 }
 
 /* ================= Вход и роли ================= */
 function applyRole() {
   document.body.classList.toggle('ro', RO());
+  document.body.classList.toggle('wbonly', WBONLY());
+  if (WBONLY() && current !== 'wb') showTab('wb');
   const b = $('#roleBadge');
   b.textContent = whoAmI(); b.classList.toggle('hidden', !remote || !pin);
   $('#logoutBtn').classList.toggle('hidden', !remote || !pin);
@@ -1121,7 +1236,7 @@ function showLogin(msg = '') { $('#login').classList.remove('hidden'); $('#login
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault(); pin = $('#pinInput').value.trim(); if (!pin) return;
   $('#loginErr').textContent = 'Проверяю…';
-  try { const ok = await loadRemote(); if (ok !== false) { lsSet(LS.pin, pin); $('#login').classList.add('hidden'); applyRole(); toast(RO() ? 'Вход: менеджер' : 'Вход: полный доступ'); } }
+  try { const ok = await loadRemote(); if (ok !== false) { lsSet(LS.pin, pin); $('#login').classList.add('hidden'); applyRole(); toast('Вход: ' + whoAmI().toLowerCase()); } }
   catch { $('#loginErr').textContent = 'Нет связи с Google. Проверьте интернет.'; }
 });
 
