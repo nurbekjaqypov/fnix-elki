@@ -1217,6 +1217,7 @@ function showTab(t) {
   if (WBONLY() && t !== 'wb') { if (current !== 'wb') t = 'wb'; else { $('#stopModal').classList.remove('hidden'); $('#stopOk').focus(); return; } }
   current = t; lsSet('fnix_tab', t);
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  $('#tabs button.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
   render();
 }

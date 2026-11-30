@@ -329,3 +329,33 @@ body.ro:not(.wbonly) .wb-edit{display:none}
 @keyframes pgSign{from{transform:rotate(-2deg)}to{transform:rotate(2deg)}}
 @media (prefers-reduced-motion:reduce){.stop-card,.stop-card .pg-wing,.stop-card .pg-sign{animation:none}}
 .login form .btn{justify-content:center}
+
+/* Телефон: ничего не вылезает за экран */
+html,body{overflow-x:hidden}
+.grid2>*,.card,.kpi,.table-wrap{min-width:0}
+.chart-box canvas{max-width:100%}
+.garland{margin:0 -20px;max-width:none}
+@media (max-width:700px){
+  .top-row{flex-wrap:wrap;align-items:flex-start}
+  .brand-name{font-size:19px;white-space:nowrap}
+  .brand-mark{font-size:28px}
+  .top-actions{flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto}
+  .sync{padding:6px 10px;font-size:12px}
+  .top-actions .btn.sm{padding:6px 10px}
+  .tabs{width:100%;border-radius:14px}
+  .tabs button{padding:8px 12px;font-size:13px}
+  .card{padding:14px}
+  .card-head{gap:8px}
+  .robot-btn svg{width:44px;height:44px}
+  .voice-box{flex-wrap:wrap}
+  .voice-box input{min-width:0;flex:1 1 100%}
+  .voice-box .btn{flex:1}
+  .plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi .v{font-size:16px;white-space:normal}
+  .chart-box{height:240px}
+  .stop-card{padding:18px}
+  .stop-card svg{width:180px;height:auto}
+}
+@media (max-width:380px){.sync #syncText{display:none}}
+@media (max-width:700px){.voice-box .btn{justify-content:center}}
