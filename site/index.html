@@ -327,7 +327,7 @@
     <div class="card-head"><h3>Факт продаж за день</h3>
       <button type="button" class="robot-btn" id="planVoiceBtn" aria-label="Голосовой помощник" title="Голосовой помощник — нажмите и говорите"></button></div>
     <div class="voice-box">
-      <input id="planVoiceText" placeholder="Скажите или напишите: «G180 пять, XG210 три, SG180 десять, люкс B 210 один»" autocomplete="off">
+      <input id="planVoiceText" placeholder="Скажите: «Алматы G180 пять, XG210 три. Астана G180 два, SG180 четыре»" autocomplete="off">
       <button type="button" class="btn ghost sm" id="planVoiceParse">Разобрать</button>
     </div>
     <div id="planVoiceStatus" class="hint hidden"></div>
@@ -338,6 +338,26 @@
     <div id="planGrid" class="plan-grid"></div>
     <div class="form-actions"><button class="btn gold" id="planSave">Сохранить день</button><button class="btn ghost" id="planClear" type="button">Очистить</button></div>
   </div>
+  <div class="toolbar">
+    <div class="seg" id="kWhView"><button data-v="all" class="on">Все склады</button><button data-v="Алматы">Алматы</button><button data-v="Астана">Астана</button></div>
+    <span id="kStockInfo" class="hint" style="margin:0"></span>
+  </div>
+  <div class="kpis" id="kKpis"></div>
+  <div class="grid2">
+    <div class="card"><h3>План по дням (темп прошлого года) и факт, шт</h3><div class="chart-box"><canvas id="kDayChart"></canvas></div></div>
+    <div class="card"><h3>Остатки по моделям</h3><div class="table-wrap"><table id="kModels"></table></div></div>
+  </div>
+  <div class="card"><h3>План и факт по дням и складам</h3>
+    <p class="hint" style="margin-top:-6px">В клетке: факт / план. План делит остаток по дням так же, как продавали в прошлом году (пик 17–22 декабря). Недопродажу переносит на следующие дни, перепродажу — вычитает.</p>
+    <div class="table-wrap"><table id="kDays"></table></div></div>
+  <div class="card owner-only">
+    <div class="card-head"><h3>Остатки ёлок по складам</h3>
+      <div class="head-actions"><label class="inline-date">на дату <input type="date" id="kStockDate"></label><button class="btn gold sm" id="kStockSave">Сохранить остатки</button></div></div>
+    <p class="hint">Впишите, сколько ёлок каждой модели лежит на складе на эту дату (утро, до продаж). План пересчитается от этих остатков до конца сезона.</p>
+    <div class="table-wrap"><table id="kStockTable" class="stock-table"></table></div>
+  </div>
+
+  <h3 class="section-title">Исходный план из финмодели</h3>
   <div class="kpis" id="planKpis"></div>
   <div class="grid2">
     <div class="card"><h3>Накопленно: план и факт, шт</h3><div class="chart-box"><canvas id="planCumChart"></canvas></div></div>

@@ -5,7 +5,7 @@ const CFG = window.CONFIG || {};
 const COMM = CFG.KASPI_COMMISSION ?? 0.12;
 const TAX = CFG.TAX_RATE ?? 0.03;
 const TAXL = 'Налог ' + +(TAX * 100).toFixed(2) + '%';
-const SHEETS = { dds: 'ДДС', cost: 'Себестоимость', map: 'Сопоставление', kaspi: 'Kaspi', stores: 'Магазины', leads: 'Лиды', fact: 'ПланФакт', wbfact: 'WBФакт', wbstock: 'WBОстатки', opt: 'Опт', trucks: 'Фуры' };
+const SHEETS = { dds: 'ДДС', cost: 'Себестоимость', map: 'Сопоставление', kaspi: 'Kaspi', stores: 'Магазины', leads: 'Лиды', fact: 'ПланФакт', kstock: 'КаспиОстатки', wbfact: 'WBФакт', wbstock: 'WBОстатки', opt: 'Опт', trucks: 'Фуры' };
 const NUMS = ['amount', 'cost', 'sum', 'qty', 'logistics', 'goodsSum', 'driver', 'customs', 'border'];
 const LS = { state: 'fnix_state', outbox: 'fnix_outbox', pin: 'fnix_pin', period: 'fnix_period' };
 const CHANNELS = ['Kaspi', 'Опт', 'WB', 'Общее'];
@@ -28,7 +28,7 @@ const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JS
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
 
 /* ================= Хранилище ================= */
-let S = { dds: [], cost: [], map: [], kaspi: [], stores: [], leads: [], fact: [], wbfact: [], wbstock: [], opt: [], trucks: [] };
+let S = { dds: [], cost: [], map: [], kaspi: [], stores: [], leads: [], fact: [], kstock: [], wbfact: [], wbstock: [], opt: [], trucks: [] };
 let outbox = lsGet(LS.outbox, []);
 let pin = lsGet(LS.pin, '');
 let user = lsGet('fnix_user', '');
@@ -977,7 +977,41 @@ const PM = PLAN.models;
 const planDay = d => PLAN.days.find(x => x.d === d);
 const planQ = (d, m) => { const x = planDay(d); return x ? x.q[PM.indexOf(m)] || 0 : 0; };
 const planTot = d => { const x = planDay(d); return x ? x.q.reduce((a, b) => a + b, 0) : 0; };
-function factMap() { const f = {}; S.fact.forEach(r => { (f[r.date] ||= {})[r.model] = num(r.qty); }); return f; }
+function factMap() { const f = {}; S.fact.forEach(r => { const x = (f[r.date] ||= {}); x[r.model] = (x[r.model] || 0) + num(r.qty); }); return f; }
+
+/* --- Остатки по складам и план по темпу прошлого года --- */
+const WH = ['Алматы', 'Астана'], K_END = '2026-12-31';
+const PACE = PLAN.pace || {};
+const paceW = d => PACE[d.slice(5)] ?? 0;
+const isoD = x => new Date(x - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+function kStockInfo() {
+  if (!S.kstock.length) return null;
+  const date = S.kstock.map(r => String(r.date).slice(0, 10)).sort().pop(), st = {};
+  S.kstock.filter(r => String(r.date).slice(0, 10) === date).forEach(r => { (st[r.wh] ||= {})[r.model] = num(r.stock); });
+  return { date, st };
+}
+function factMapWh() { const f = {}; S.fact.forEach(r => { if (!r.wh) return; ((f[r.wh] ||= {})[r.date] ||= {})[r.model] = num(r.qty); }); return f; }
+function kDaysFrom(from) { const out = []; const d = new Date(from + 'T00:00:00'), e = new Date(K_END + 'T00:00:00'); while (d <= e) { out.push(isoD(d)); d.setDate(d.getDate() + 1); } return out; }
+// План на день = остаток на утро × (доля дня в оставшемся темпе прошлого года). Внесённый факт уменьшает остаток,
+// по дням без факта считается, что план выполнен — поэтому недопродажа/перепродажа сама перераспределяется на следующие дни.
+function kSchedule(info, fw, wh, m) {
+  const days = kDaysFrom(info.date), W = days.map(paceW); let rest = info.st[wh]?.[m] || 0; const rows = [];
+  days.forEach((d, i) => {
+    const wrem = W.slice(i).reduce((a, b) => a + b, 0), lastDay = W.slice(i + 1).every(x => x <= 0);
+    const plan = rest <= 0 || W[i] <= 0 ? 0 : lastDay ? rest : Math.round(rest * W[i] / wrem);
+    const fact = fw[wh]?.[d]?.[m];
+    rows.push({ d, plan, fact, w: W[i] });
+    rest -= fact !== undefined ? fact : plan;
+  });
+  return rows;
+}
+function kCalc() {
+  const info = kStockInfo(); if (!info) return null;
+  const fw = factMapWh(), sch = {};
+  WH.forEach(w => { sch[w] = {}; PM.forEach(m => sch[w][m] = kSchedule(info, fw, w, m)); });
+  return { info, fw, sch, days: kDaysFrom(info.date) };
+}
+const kPlan = (K, w, m, d) => K?.sch[w]?.[m]?.find(x => x.d === d)?.plan ?? 0;
 const factTot = (fm, d) => Object.values(fm[d] || {}).reduce((a, b) => a + b, 0);
 const factProfit = (fm, d) => Object.entries(fm[d] || {}).reduce((a, [m, q]) => a + q * (PLAN.profit[m] || 0), 0);
 const planProfit = d => { const x = planDay(d); return x ? x.q.reduce((a, q, i) => a + q * (PLAN.profit[PM[i]] || 0), 0) : 0; };
@@ -987,22 +1021,25 @@ if (PLAN.days.length) { planDateEl.min = PLAN.days[0].d; planDateEl.max = PLAN.d
 planDateEl.value = planDefaultDate();
 planDateEl.addEventListener('change', () => fillPlanGrid());
 function fillPlanGrid() {
-  const d = planDateEl.value, fm = factMap()[d] || {};
-  $('#planGrid').innerHTML = PM.map(m => { const p = planQ(d, m), v = fm[m];
-    const cls = v === undefined ? '' : v >= p ? 'done' : 'below';
-    return `<label class="plan-cell ${cls}"><span class="m">${esc(m)} <small>план ${p}</small></span><input type="number" min="0" step="1" inputmode="numeric" data-m="${esc(m)}" value="${v ?? ''}" placeholder="0"></label>`; }).join('');
-  const ft = factTot(factMap(), d), pt = planTot(d);
-  $('#planDayInfo').textContent = `${ruDate(d)}: план ${fmtN(pt)} шт` + (factMap()[d] ? ` · факт ${fmtN(ft)} шт (${pct(ft, pt)})` : ' · факт не внесён');
+  const d = planDateEl.value, K = kCalc(), fw = factMapWh(), legacy = (factMap()[d] && !WH.some(w => fw[w]?.[d])) ? factMap()[d] : null;
+  let pt = 0, ft = 0, any = false;
+  $('#planGrid').innerHTML = PM.map(m => {
+    const ins = WH.map(w => { const p = K ? kPlan(K, w, m, d) : 0, v = fw[w]?.[d]?.[m]; pt += p; if (v !== undefined) { ft += v; any = true; }
+      const cls = v === undefined ? '' : v >= p ? 'ok' : 'bad';
+      return `<span class="wh-in"><small>${w === 'Алматы' ? 'Алм' : 'Аст'}${K ? ' · план ' + p : ''}</small><input class="${cls}" type="number" min="0" step="1" inputmode="numeric" data-m="${esc(m)}" data-wh="${w}" value="${v ?? ''}" placeholder="0"></span>`; }).join('');
+    return `<div class="plan-cell"><span class="m">${esc(m)}${K ? '' : ` <small>план ${planQ(d, m)}</small>`}</span><div class="wh-pair">${ins}</div></div>`; }).join('');
+  if (!K) pt = planTot(d);
+  $('#planDayInfo').textContent = `${ruDate(d)}: план ${fmtN(pt)} шт` + (any ? ` · факт ${fmtN(ft)} шт (${pct(ft, pt)})` : legacy ? ` · внесено без склада: ${fmtN(Object.values(legacy).reduce((a, b) => a + b, 0))} шт` : ' · факт не внесён');
 }
-$('#planGrid').addEventListener('input', () => { const t = $$('#planGrid input').reduce((a, i) => a + num(i.value), 0); $('#planDayInfo').textContent = `${ruDate(planDateEl.value)}: план ${fmtN(planTot(planDateEl.value))} шт · вводится ${fmtN(t)} шт`; });
+$('#planGrid').addEventListener('input', () => { const s = w => $$(`#planGrid input[data-wh="${w}"]`).reduce((a, i) => a + num(i.value), 0); $('#planDayInfo').textContent = `${ruDate(planDateEl.value)}: вводится Алматы ${fmtN(s('Алматы'))} · Астана ${fmtN(s('Астана'))} шт`; });
 $('#planClear').addEventListener('click', () => $$('#planGrid input').forEach(i => i.value = ''));
 $('#planSave').addEventListener('click', () => {
   const d = planDateEl.value; if (!d) return toast('Выберите дату');
-  const old = factMap()[d] || {};
-  const rows = $$('#planGrid input').filter(i => i.value !== '' || old[i.dataset.m] !== undefined)
-    .map(i => ({ id: d + '_' + i.dataset.m, date: d, model: i.dataset.m, qty: Math.max(0, Math.round(num(i.value))), updated: nowIso() }));
+  const fw = factMapWh();
+  const rows = $$('#planGrid input').filter(i => i.value !== '' || fw[i.dataset.wh]?.[d]?.[i.dataset.m] !== undefined)
+    .map(i => ({ id: d + '_' + i.dataset.wh + '_' + i.dataset.m, date: d, wh: i.dataset.wh, model: i.dataset.m, qty: Math.max(0, Math.round(num(i.value))), updated: nowIso() }));
   if (!rows.length) return toast('Введите хотя бы одну модель');
-  put('fact', rows); toast(`Сохранено: ${ruDate(d)}, ${fmtN(rows.reduce((a, r) => a + r.qty, 0))} шт`);
+  put('fact', rows); toast(`Сохранено: ${ruDate(d)}, ${fmtN(rows.reduce((a, r) => a + r.qty, 0))} шт. План на следующие дни пересчитан.`);
 });
 
 // голос: «G180 пять, XG210 три, люкс B 210 один, вчера»
@@ -1034,21 +1071,85 @@ async function planVoiceFill(text) {
   let r = null, how = 'сайт';
   try { const res = await fetch('/api/parse-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, today: today(), models: PM }) });
     const j = await res.json(); if (j.ok && j.fields) { r = j.fields; how = 'ИИ'; } } catch { }
-  const loc = parsePlanLocal(text);
-  if (!r || !r.qty || !Object.keys(r.qty).length) { r = loc; how = 'сайт'; }
+  // разбиваем фразу по складам: «Алматы … Астана …»; без склада — Алматы
+  const parts = []; const reWh = /(алмат\S*|алма-ат\S*|астан\S*|нур-султан\S*)/gi; let last = 0, cur = 'Алматы', mm;
+  while ((mm = reWh.exec(text))) { if (mm.index > last) parts.push([cur, text.slice(last, mm.index)]); cur = /астан|нур/i.test(mm[1]) ? 'Астана' : 'Алматы'; last = mm.index + mm[0].length; }
+  parts.push([cur, text.slice(last)]);
+  const byWh = {}; parts.forEach(([w, t]) => { const q = parsePlanLocal(t).qty; Object.assign((byWh[w] ||= {}), q); });
+  const named = /алмат|алма-ат|астан|нур-султан/i.test(text);
+  if (named || !r || !r.qty || !Object.keys(r.qty).length) { how = 'сайт'; r = { date: parsePlanLocal(text).date }; } else byWh['Алматы'] = r.qty;
   if (r.date && r.date !== planDateEl.value) { planDateEl.value = r.date; fillPlanGrid(); }
   let n = 0;
-  Object.entries(r.qty || {}).forEach(([m, q]) => { const i = $(`#planGrid input[data-m="${CSS.escape(m)}"]`); if (i && q !== null) { i.value = Math.round(num(q)); i.classList.add('filled'); setTimeout(() => i.classList.remove('filled'), 2500); n++; } });
+  Object.entries(byWh).forEach(([w, qs]) => Object.entries(qs).forEach(([m, q]) => { const i = $(`#planGrid input[data-wh="${w}"][data-m="${CSS.escape(m)}"]`); if (i && q !== null) { i.value = Math.round(num(q)); i.classList.add('filled'); setTimeout(() => i.classList.remove('filled'), 2500); n++; } }));
   $('#planGrid').dispatchEvent(new Event('input'));
-  st.textContent = n ? `«${text}» → заполнено моделей: ${n} (${how}). Проверьте и нажмите «Сохранить день».` : `«${text}» — не нашёл моделей. Говорите так: «G180 пять, XG210 три».`;
+  st.textContent = n ? `«${text}» → заполнено полей: ${n} (${how})${named ? '' : ', склад не назван — записал в Алматы'}. Проверьте и нажмите «Сохранить день».` : `«${text}» — не нашёл моделей. Говорите так: «Алматы G180 пять, Астана XG210 три».`;
 }
 $('#planVoiceBtn').innerHTML = $('#voiceBtn').innerHTML;
 $('#planVoiceParse').addEventListener('click', () => planVoiceFill($('#planVoiceText').value));
 $('#planVoiceText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); planVoiceFill($('#planVoiceText').value); } });
 attachVoice($('#planVoiceBtn'), $('#planVoiceText'), $('#planVoiceStatus'), planVoiceFill);
 
+$('#kWhView').addEventListener('click', () => setTimeout(render));
+const kStockDateEl = $('#kStockDate');
+$('#kStockSave').addEventListener('click', () => {
+  const date = kStockDateEl.value || today();
+  const rows = $$('#kStockTable input').filter(i => i.value !== '').map(i => ({ id: date + '_' + i.dataset.wh + '_' + i.dataset.m, date, wh: i.dataset.wh, model: i.dataset.m, stock: Math.max(0, Math.round(num(i.value))), updated: nowIso() }));
+  if (!rows.length) return toast('Впишите остатки');
+  put('kstock', rows); toast(`Остатки на ${ruDate(date)} сохранены, план пересчитан`);
+});
+function renderK() {
+  const K = kCalc(), view = segVal($('#kWhView')), whs = view === 'all' ? WH : [view], t = today();
+  // редактор остатков
+  if (document.activeElement?.closest?.('#kStockTable') == null) {
+    if (!kStockDateEl.value) kStockDateEl.value = K?.info.date || t;
+    $('#kStockTable').innerHTML = `<thead><tr><th>Модель</th>${WH.map(w => `<th class="n">${w}</th>`).join('')}</tr></thead><tbody>` +
+      PM.map(m => `<tr><td><b>${esc(m)}</b></td>${WH.map(w => `<td class="n"><input type="number" min="0" step="1" inputmode="numeric" data-m="${esc(m)}" data-wh="${w}" value="${K?.info.st[w]?.[m] ?? ''}" placeholder="0"></td>`).join('')}</tr>`).join('') + '</tbody>';
+  }
+  if (!K) {
+    $('#kStockInfo').textContent = '';
+    $('#kKpis').innerHTML = `<div class="kpi" style="grid-column:1/-1"><div class="l">Остатки не внесены</div><div class="s">Внесите остатки по складам ниже — и план по темпу прошлого года появится здесь.</div></div>`;
+    ['#kModels', '#kDays'].forEach(s => $(s).innerHTML = '<tr><td class="empty">Нет остатков</td></tr>'); chart('kDayChart', { type: 'bar', data: { labels: [], datasets: [] } }); return;
+  }
+  const { info, sch, days } = K, cut = t < info.date ? info.date : t > K_END ? K_END : t;
+  const yd = isoD(new Date(new Date(t + 'T00:00:00') - 864e5));
+  const sum = (f) => whs.reduce((a, w) => a + PM.reduce((b, m) => b + f(w, m), 0), 0);
+  const stock0 = sum((w, m) => info.st[w]?.[m] || 0);
+  const sold = sum((w, m) => sch[w][m].reduce((a, x) => a + (x.fact || 0), 0));
+  const dayPlan = d => sum((w, m) => kPlan(K, w, m, d));
+  const dayFact = d => { let any = false; const v = sum((w, m) => { const x = sch[w][m].find(y => y.d === d)?.fact; if (x !== undefined) any = true; return x || 0; }); return any ? v : null; };
+  const left = stock0 - sold, daysLeft = days.filter(d => d >= cut && paceW(d) > 0 && dayFact(d) === null).length;
+  $('#kStockInfo').textContent = `Остатки на ${ruDate(info.date)} · план до конца сезона по темпу ${new Date().getFullYear() - 1} года`;
+  const ydP = dayPlan(yd), ydF = dayFact(yd);
+  $('#kKpis').innerHTML =
+    (days.includes(yd) ? kpi(`${ruDate(yd).slice(0, 5)}: план / факт`, `${fmtN(ydP)} / ${ydF === null ? '—' : fmtN(ydF)}`, ydF === null ? '<span class="neg">факт ещё не внесён</span>' : `<span class="${ydF >= ydP ? 'pos' : 'neg'}">${pct(ydF, ydP)}</span>`) : '') +
+    kpi('План на сегодня', `${fmtN(dayPlan(cut))} шт`, ruDate(cut)) +
+    kpi('Продано с ' + ruDate(info.date).slice(0, 5), `${fmtN(sold)} шт`, `из ${fmtN(stock0)} · ${pct(sold, stock0)}`) +
+    kpi('Осталось на складе', `${fmtN(left)} шт`, view === 'all' ? WH.map(w => `${w}: ${fmtN(PM.reduce((a, m) => a + (info.st[w]?.[m] || 0) - sch[w][m].reduce((s, x) => s + (x.fact || 0), 0), 0))}`).join(' · ') : view, 'hl') +
+    kpi('Средний нужный темп', daysLeft ? `${fmtN(Math.ceil(left / daysLeft))} шт/день` : '—', `продажных дней осталось: ${daysLeft}`);
+  // график
+  const labels = days.filter(d => paceW(d) > 0 || dayFact(d) !== null).map(d => d);
+  const qOpts = { ...chartOpts, plugins: { ...chartOpts.plugins, tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${fmtN(c.raw)} шт` } } }, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } };
+  chart('kDayChart', { type: 'bar', data: { labels: labels.map(d => d.slice(8, 10) + '.' + d.slice(5, 7)), datasets: [
+    { label: 'План', data: labels.map(dayPlan), backgroundColor: 'rgba(232,194,107,.5)', borderRadius: 3 },
+    { label: 'Факт', data: labels.map(dayFact), backgroundColor: 'rgba(76,194,138,.85)', borderRadius: 3 }] }, options: qOpts });
+  // по моделям
+  const restOf = (w, m) => (info.st[w]?.[m] || 0) - sch[w][m].reduce((a, x) => a + (x.fact || 0), 0);
+  $('#kModels').innerHTML = `<thead><tr><th>Модель</th>${whs.map(w => `<th class="n">${w}: осталось</th><th class="n">план сегодня</th>`).join('')}</tr></thead><tbody>` +
+    PM.filter(m => whs.some(w => info.st[w]?.[m])).map(m => `<tr><td><b>${esc(m)}</b></td>${whs.map(w => `<td class="n">${fmtN(restOf(w, m))}</td><td class="n">${fmtN(kPlan(K, w, m, cut))}</td>`).join('')}</tr>`).join('') +
+    `<tr><td><b>Итого</b></td>${whs.map(w => `<td class="n"><b>${fmtN(PM.reduce((a, m) => a + restOf(w, m), 0))}</b></td><td class="n"><b>${fmtN(PM.reduce((a, m) => a + kPlan(K, w, m, cut), 0))}</b></td>`).join('')}</tr></tbody>`;
+  // по дням
+  const totW = days.reduce((a, d) => a + paceW(d), 0);
+  const cell = (p, f) => `<td class="n wb-cell ${f === null ? 'fut' : f >= p ? 'ok' : 'bad'}">${f === null ? '—' : fmtN(f)} / ${fmtN(p)}</td>`;
+  $('#kDays').innerHTML = `<thead><tr><th>Дата</th>${WH.map(w => `<th class="n">${w}</th>`).join('')}<th class="n">Итого</th><th class="n">Доля дня (${new Date().getFullYear() - 1})</th></tr></thead><tbody>` +
+    days.filter(d => paceW(d) > 0 || dayFact(d) !== null).map(d => {
+      const per = WH.map(w => { const p = PM.reduce((a, m) => a + kPlan(K, w, m, d), 0); let any = false; const f = PM.reduce((a, m) => { const x = sch[w][m].find(y => y.d === d)?.fact; if (x !== undefined) any = true; return a + (x || 0); }, 0); return [p, any ? f : null]; });
+      const tp = per.reduce((a, x) => a + x[0], 0), tf = per.some(x => x[1] !== null) ? per.reduce((a, x) => a + (x[1] || 0), 0) : null;
+      return `<tr class="${d === cut ? 'today' : ''}"><td>${ruDate(d)}${d === cut ? ' <span class="tag today">сегодня</span>' : ''}</td>${per.map(([p, f]) => cell(p, f)).join('')}${cell(tp, tf).replace('<td class="n', '<td class="n b')}<td class="n">${pct(paceW(d), totW)}</td></tr>`; }).join('') + '</tbody>';
+}
+
 function renderPlan() {
   if (!PLAN.days.length) { $('#planKpis').innerHTML = '<div class="empty">План не загружен</div>'; return; }
+  renderK();
   if (document.activeElement?.closest?.('#planGrid') == null) fillPlanGrid();
   const fm = factMap(), t = today();
   const last = PLAN.days[PLAN.days.length - 1].d, first = PLAN.days[0].d;
