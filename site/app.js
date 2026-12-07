@@ -1199,9 +1199,13 @@ function renderPlan() {
 /* ================= План WB ================= */
 const WB = window.WBPLAN || { start: '', end: '', models: [], stock: {} };
 const WM = WB.models;
-const wbDays = (() => { const out = []; if (!WB.start) return out; let d = new Date(WB.start + 'T00:00:00'); const e = new Date(WB.end + 'T00:00:00');
-  while (d <= e) { out.push(new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10)); d.setDate(d.getDate() + 1); } return out; })();
-const wbStock = m => { const r = S.wbstock.find(x => x.model === m); return r ? num(r.stock) : (WB.stock[m] || 0); };
+const wbEnd = () => { const r = S.wbstock.find(x => x.id === '_end'); return (r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.end || ''))) ? String(r.end) : WB.end; };
+let wbDays = [];
+function wbCalcDays() { const out = []; const end = wbEnd(); if (!WB.start || !end) return (wbDays = out); let d = new Date(WB.start + 'T00:00:00'); const e = new Date(end + 'T00:00:00');
+  while (d <= e) { out.push(new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10)); d.setDate(d.getDate() + 1); }
+  const key = out.join(); if (key !== wbDays.join()) { wbDays = out; if (out.length) { wbDateEl.min = out[0]; wbDateEl.max = out[out.length - 1]; if (!wbDateEl.value || wbDateEl.value > wbDateEl.max) wbDateEl.value = wbYesterday(); } }
+  return wbDays; }
+const wbStock = m => { const r = S.wbstock.find(x => x.model === m && x.id !== '_end'); return r ? num(r.stock) : (WB.stock[m] || 0); };
 function wbFactMap() { const f = {}; S.wbfact.forEach(r => { (f[r.date] ||= {})[r.model] = num(r.qty); }); return f; }
 // План по модели на каждый день: остаток на начало дня / оставшиеся дни (с округлением вверх).
 // Учитывается внесённый факт; по дням, где факт ещё не внесён (его вносят на следующий день), считается, что план выполнен.
@@ -1220,9 +1224,10 @@ const wbCut = () => { const t = today(); return !wbDays.length ? t : t < wbDays[
 const wbDateEl = $('#wbDate');
 const wbYesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); const y = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   return !wbDays.length ? y : y < wbDays[0] ? wbDays[0] : y > wbDays[wbDays.length - 1] ? wbDays[wbDays.length - 1] : y; };
-if (wbDays.length) { wbDateEl.min = wbDays[0]; wbDateEl.max = wbDays[wbDays.length - 1]; wbDateEl.value = wbYesterday(); }
+wbCalcDays();
 wbDateEl.addEventListener('change', () => fillWbGrid());
 function fillWbGrid() {
+  wbCalcDays();
   const d = wbDateEl.value, fm = wbFactMap(), cut = d > wbCut() ? d : wbCut();
   const dayF = fm[d] || {};
   let pt = 0;
@@ -1259,12 +1264,20 @@ $('#wbVoiceBtn').innerHTML = $('#voiceBtn').innerHTML;
 $('#wbVoiceParse').addEventListener('click', () => wbVoiceFill($('#wbVoiceText').value));
 $('#wbVoiceText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); wbVoiceFill($('#wbVoiceText').value); } });
 attachVoice($('#wbVoiceBtn'), $('#wbVoiceText'), $('#wbVoiceStatus'), wbVoiceFill);
+$('#wbEndSave').addEventListener('click', () => {
+  const v = $('#wbEnd').value; if (!v) return toast('Выберите дату');
+  if (v < WB.start) return toast('Дата не может быть раньше начала (' + ruDate(WB.start) + ')');
+  put('wbstock', [{ id: '_end', model: '_end', end: v, updated: nowIso() }]);
+  toast('Последний день продаж: ' + ruDate(v) + '. План пересчитан');
+});
 $('#wbStockSave').addEventListener('click', () => {
   const rows = $$('#wbStockGrid input').map(i => ({ id: i.dataset.m, model: i.dataset.m, stock: Math.max(0, Math.round(num(i.value))), updated: nowIso() }));
   put('wbstock', rows); toast('Остатки сохранены, план пересчитан');
 });
 
 function renderWb() {
+  wbCalcDays();
+  const endEl = $('#wbEnd'); if (endEl && document.activeElement !== endEl) { endEl.value = wbEnd(); endEl.min = WB.start; }
   if (!wbDays.length) return;
   if (document.activeElement?.closest?.('#wbGrid') == null) fillWbGrid();
   const fm = wbFactMap(), cut = wbCut(), sch = {}; WM.forEach(m => sch[m] = wbSchedule(m, fm, cut));
@@ -1284,7 +1297,7 @@ function renderWb() {
     kpi('План на сегодня', `${fmtN(todayPlan)} шт`, ruDate(cut) + (missing.length ? ` · без факта: ${missing.map(d => d.slice(8, 10) + '.' + d.slice(5, 7)).join(', ')}` : '')) +
     kpi('Продано всего', fmtN(sold), `<span class="${cls}">по графику ${fmtN(idealSoldByCut)} (${sold - idealSoldByCut >= 0 ? '+' : ''}${fmtN(sold - idealSoldByCut)})</span>`) +
     kpi('Осталось на WB', `${fmtN(rest)} шт`, `из ${fmtN(stock)} · распродано ${pct(sold, stock)}`, 'hl') +
-    kpi('Нужный темп', daysLeft > 0 ? `${fmtN(Math.ceil(rest / daysLeft))} шт/день` : '—', `дней без факта: ${Math.max(daysLeft, 0)} (до ${ruDate(WB.end)})`);
+    kpi('Нужный темп', daysLeft > 0 ? `${fmtN(Math.ceil(rest / daysLeft))} шт/день` : '—', `дней без факта: ${Math.max(daysLeft, 0)} (до ${ruDate(wbEnd())})`);
   // график остатка
   const labels = wbDays.map(d => d.slice(8, 10) + '.' + d.slice(5, 7));
   let r1 = stock; const ideal = wbDays.map((d, i) => Math.round(stock - stock * (i + 1) / wbDays.length));

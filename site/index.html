@@ -316,6 +316,11 @@
   </div>
   <div class="card"><h3>План и факт по дням</h3><p class="hint" style="margin-top:-6px">В клетке: факт / план. План на оставшиеся дни пересчитывается сам: недопродажу добавляет к следующим дням, перепродажу — вычитает.</p><div class="table-wrap"><table id="wbDays"></table></div></div>
   <div class="card owner-only wb-owner">
+    <div class="card-head"><h3>Последний день продаж</h3><button class="btn ghost sm" id="wbEndSave">Сохранить дату</button></div>
+    <p class="hint">Остатки распределяются равномерно до этой даты включительно. Поменяйте дату — план на оставшиеся дни пересчитается сам.</p>
+    <div class="plan-day-head"><label>Продаём до <input type="date" id="wbEnd"></label></div>
+  </div>
+  <div class="card owner-only wb-owner">
     <div class="card-head"><h3>Остатки на WB (начальные)</h3><button class="btn ghost sm" id="wbStockSave">Сохранить остатки</button></div>
     <p class="hint" id="wbStockNote"></p>
     <div id="wbStockGrid" class="plan-grid"></div>
