@@ -1199,14 +1199,16 @@ function renderPlan() {
 /* ================= План WB ================= */
 const WB = window.WBPLAN || { start: '', end: '', models: [], stock: {} };
 const WM = WB.models;
-const wbEnd = () => { const r = S.wbstock.find(x => x.id === '_end'); return (r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.end || ''))) ? String(r.end) : WB.end; };
+const okD = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+const wbEnd = () => { const a = S.wbfact.find(x => x.id === '_end'), b = S.wbstock.find(x => x.id === '_end');
+  return a && okD(a.date) ? String(a.date) : b && okD(b.end) ? String(b.end) : WB.end; };
 let wbDays = [];
 function wbCalcDays() { const out = []; const end = wbEnd(); if (!WB.start || !end) return (wbDays = out); let d = new Date(WB.start + 'T00:00:00'); const e = new Date(end + 'T00:00:00');
   while (d <= e) { out.push(new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10)); d.setDate(d.getDate() + 1); }
   const key = out.join(); if (key !== wbDays.join()) { wbDays = out; if (out.length) { wbDateEl.min = out[0]; wbDateEl.max = out[out.length - 1]; if (!wbDateEl.value || wbDateEl.value > wbDateEl.max) wbDateEl.value = wbYesterday(); } }
   return wbDays; }
 const wbStock = m => { const r = S.wbstock.find(x => x.model === m && x.id !== '_end'); return r ? num(r.stock) : (WB.stock[m] || 0); };
-function wbFactMap() { const f = {}; S.wbfact.forEach(r => { (f[r.date] ||= {})[r.model] = num(r.qty); }); return f; }
+function wbFactMap() { const f = {}; S.wbfact.forEach(r => { if (r.id === '_end') return; (f[r.date] ||= {})[r.model] = num(r.qty); }); return f; }
 // План по модели на каждый день: остаток на начало дня / оставшиеся дни (с округлением вверх).
 // Учитывается внесённый факт; по дням, где факт ещё не внесён (его вносят на следующий день), считается, что план выполнен.
 function wbSchedule(m, fm, cut) {
@@ -1267,7 +1269,7 @@ attachVoice($('#wbVoiceBtn'), $('#wbVoiceText'), $('#wbVoiceStatus'), wbVoiceFil
 $('#wbEndSave').addEventListener('click', () => {
   const v = $('#wbEnd').value; if (!v) return toast('Выберите дату');
   if (v < WB.start) return toast('Дата не может быть раньше начала (' + ruDate(WB.start) + ')');
-  put('wbstock', [{ id: '_end', model: '_end', end: v, updated: nowIso() }]);
+  put('wbfact', [{ id: '_end', date: v, model: '_end', qty: 0, updated: nowIso(), by: whoAmI() }]);
   toast('Последний день продаж: ' + ruDate(v) + '. План пересчитан');
 });
 $('#wbStockSave').addEventListener('click', () => {
