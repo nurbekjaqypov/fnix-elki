@@ -38,15 +38,15 @@ const dm = d => d.slice(8, 10) + '.' + d.slice(5, 7);
 export default async (req) => {
   const u = new URL(req.url), p = u.searchParams;
   const token = env('MS_TOKEN');
-  if (!token) return txt('Нет переменной MS_TOKEN в Netlify', 500);
+  if (!token) return txt('Нет переменной MS_TOKEN в Netlify');
   const key = createHash('sha256').update(token).digest('hex').slice(0, 16);
-  if (p.get('key') !== key) return txt('Неверный ключ', 403);
+  if (p.get('key') !== key) return txt('Неверный ключ');
   try {
     const stores = await all('/entity/store', token);
     if (p.get('what') === 'stores') return json(stores.map(s => s.name));
     const kind = p.get('store') === 'kaspi' ? 'kaspi' : 'astana';
     const store = pickStore(stores, kind);
-    if (!store) return txt('Склад не найден. Склады: ' + stores.map(s => s.name).join(' | '), 404);
+    if (!store) return txt('Склад не найден. Склады: ' + stores.map(s => s.name).join(' | '));
     const from = /^\d{4}-\d{2}-\d{2}$/.test(p.get('from') || '') ? p.get('from') : '2026-12-05';
     const sHref = store.meta.href;
     const enc = s => encodeURIComponent(s);
@@ -87,5 +87,5 @@ export default async (req) => {
     const t = ['ИТОГО', '', tot.s0, ...dl.map(d => tot.days[d] || 0), tot.sold, tot.s0 - tot.sold, tot.now]; if (showDem) t.push(tot.dem); lines.push(t);
     if (p.get('fmt') === 'json') return json({ store: store.name, lines });
     return txt(lines.map(l => l.map(q).join(',')).join('\n'));
-  } catch (e) { return txt('Ошибка МойСклад: ' + e.message, 502); }
+  } catch (e) { return txt('Ошибка МойСклад: ' + e.message); }
 };
