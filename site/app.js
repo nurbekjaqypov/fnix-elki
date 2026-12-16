@@ -50,8 +50,9 @@ function normalize(key, rows) {
     if (o.date) o.date = String(o.date).slice(0, 10);
     if (key === 'kaspi' && o.order !== undefined) o.order = String(o.order);
     if (key === 'leads') { o.phone = String(o.phone ?? ''); if (o.next) o.next = String(o.next).slice(0, 10); }
+    delete o.ID;
     return o;
-  });
+  }).filter((o, i, a) => (a._last ||= new Map(a.map((x, j) => [x.id, j]))).get(o.id) === i);   // повтор одной записи — берём последнюю
 }
 function persist() { lsSet(LS.state, S); lsSet(LS.outbox, outbox); }
 
@@ -95,9 +96,12 @@ function put(key, rows, silent) {
   if (!canEdit(key)) { toast('Нет доступа к изменению этих данных'); return; }
   const idx = new Map(S[key].map((r, i) => [r.id, i]));
   rows.forEach(r => { if (idx.has(r.id)) S[key][idx.get(r.id)] = r; else { idx.set(r.id, S[key].length); S[key].push(r); } });
-  for (let i = 0; i < rows.length; i += 800) queue({ action: 'upsert', sheet: SHEETS[key], rows: rows.slice(i, i + 800) });
+  // у листов без схемы в таблице первая колонка называется «ID» — по ней сервер находит строку для обновления
+  const send = NOSCHEMA[key] ? rows.map(r => ({ ...r, ID: r.id })) : rows;
+  for (let i = 0; i < send.length; i += 800) queue({ action: 'upsert', sheet: SHEETS[key], rows: send.slice(i, i + 800) });
   persist(); if (!silent) render();
 }
+const NOSCHEMA = { fact: 1, kstock: 1, wbfact: 1, wbstock: 1 };
 function del(key, ids) {
   if (!canEdit(key)) { toast('Нет доступа к изменению этих данных'); return; }
   const set = new Set(ids);
@@ -1043,7 +1047,7 @@ $('#planSave').addEventListener('click', () => {
   put('fact', rows); toast(`Сохранено: ${ruDate(d)}, ${fmtN(rows.reduce((a, r) => a + r.qty, 0))} шт. План на следующие дни пересчитан.`);
 });
 
-// голос: «G180 пять, XG210 три, люкс B 210 один, вчера»
+// голос: «G180 пять, SG210 три, люкс B 210 один, вчера» (XG/XSG засчитываются как G/SG)
 function normModels(text) {
   let t = ' ' + lc(text).replace(/[,;.]/g, ' , ') + ' ';
   const H = [['сто пятьдесят', '150'], ['сто восемьдесят', '180'], ['двести десять', '210'], ['двести сорок', '240']];
@@ -1060,9 +1064,9 @@ function parsePlanLocal(text, list = PM) {
   const re = /(lux [ab] \d{3}|x?s?g\d{3})\s*(?:[-—–:=]|\sпо\s)?\s*([^,]*?)(?=\s(?:lux [ab] \d{3}|x?s?g\d{3})|,|$)/gi;
   let m;
   while ((m = re.exec(t))) {
-    const key = m[1].toUpperCase().replace('LUX A', 'LUX A').replace('LUX B', 'LUX B');
-    const model = models.find(x => x.toUpperCase() === key); if (!model) continue;
-    const q = parseAmount(m[2].replace(/шт\w*/g, '')); if (q !== null) out[model] = q;
+    const key = m[1].toUpperCase();
+    const model = models.find(x => x.toUpperCase() === key) || models.find(x => x.toUpperCase() === key.replace(/^X(S?G)/, '$1')); if (!model) continue;
+    const q = parseAmount(m[2].replace(/шт\w*/g, '')); if (q !== null) out[model] = (out[model] || 0) + q;
   }
   return { qty: out, date: parseDate(lc(text)) };
 }
@@ -1083,7 +1087,7 @@ async function planVoiceFill(text) {
   let n = 0;
   Object.entries(byWh).forEach(([w, qs]) => Object.entries(qs).forEach(([m, q]) => { const i = $(`#planGrid input[data-wh="${w}"][data-m="${CSS.escape(m)}"]`); if (i && q !== null) { i.value = Math.round(num(q)); i.classList.add('filled'); setTimeout(() => i.classList.remove('filled'), 2500); n++; } }));
   $('#planGrid').dispatchEvent(new Event('input'));
-  st.textContent = n ? `«${text}» → заполнено полей: ${n} (${how})${named ? '' : ', склад не назван — записал в Алматы'}. Проверьте и нажмите «Сохранить день».` : `«${text}» — не нашёл моделей. Говорите так: «Алматы G180 пять, Астана XG210 три».`;
+  st.textContent = n ? `«${text}» → заполнено полей: ${n} (${how})${named ? '' : ', склад не назван — записал в Алматы'}. Проверьте и нажмите «Сохранить день».` : `«${text}» — не нашёл моделей. Говорите так: «Алматы G180 пять, Астана G210 три».`;
 }
 $('#planVoiceBtn').innerHTML = $('#voiceBtn').innerHTML;
 $('#planVoiceParse').addEventListener('click', () => planVoiceFill($('#planVoiceText').value));
