@@ -373,3 +373,7 @@ html,body{overflow-x:hidden}
 .wh-in input.ok{border-color:rgba(76,194,138,.55)}.wh-in input.bad{border-color:rgba(224,90,82,.55)}
 #tab-plan .plan-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
 @media (max-width:700px){#tab-plan .plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.matrix th,.matrix td{padding:6px 7px;font-size:12.5px}
+.matrix th small{font-weight:400;opacity:.7}
+.matrix th.today{color:var(--gold,#e8c26b)}
+.matrix td:first-child,.matrix th:first-child{white-space:nowrap;position:sticky;left:0;background:var(--card,#10241c);z-index:1}

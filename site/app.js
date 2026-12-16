@@ -1119,7 +1119,7 @@ function renderK() {
   if (!K) {
     $('#kStockInfo').textContent = '';
     $('#kKpis').innerHTML = `<div class="kpi" style="grid-column:1/-1"><div class="l">Остатки не внесены</div><div class="s">Внесите остатки по складам ниже — и план поровну по дням появится здесь.</div></div>`;
-    ['#kModels', '#kDays'].forEach(s => $(s).innerHTML = '<tr><td class="empty">Нет остатков</td></tr>'); chart('kDayChart', { type: 'bar', data: { labels: [], datasets: [] } }); return;
+    ['#kModels', '#kDays', '#kMatrix'].forEach(s => $(s).innerHTML = '<tr><td class="empty">Нет остатков</td></tr>'); chart('kDayChart', { type: 'bar', data: { labels: [], datasets: [] } }); return;
   }
   const { info, sch, days } = K, cut = t < info.date ? info.date : t > kEnd() ? kEnd() : t;
   const yd = isoD(new Date(new Date(t + 'T00:00:00') - 864e5));
@@ -1156,6 +1156,27 @@ function renderK() {
       const per = WH.map(w => { const p = PM.reduce((a, m) => a + kPlan(K, w, m, d), 0); let any = false; const f = PM.reduce((a, m) => { const x = sch[w][m].find(y => y.d === d)?.fact; if (x !== undefined) any = true; return a + (x || 0); }, 0); return [p, any ? f : null]; });
       const tp = per.reduce((a, x) => a + x[0], 0), tf = per.some(x => x[1] !== null) ? per.reduce((a, x) => a + (x[1] || 0), 0) : null;
       return `<tr class="${d === cut ? 'today' : ''}"><td>${ruDate(d)}${d === cut ? ' <span class="tag today">сегодня</span>' : ''}</td>${per.map(([p, f]) => cell(p, f)).join('')}${cell(tp, tf).replace('<td class="n', '<td class="n b')}</tr>`; }).join('') + '</tbody>';
+  renderKMatrix(K, whs, cut);
+}
+// Таблица «модель × день»: с K_FROM — продано (факт), с даты остатков до последнего дня — план (и факт, если внесён)
+const K_FROM = '2026-12-10';
+function renderKMatrix(K, whs, cut) {
+  const { info, fw, sch } = K, end = kEnd(), dl = [];
+  for (let d = new Date(K_FROM + 'T00:00:00'); isoD(d) <= end; d.setDate(d.getDate() + 1)) dl.push(isoD(d));
+  const fact = (m, d) => { let any = false, s = 0; whs.forEach(w => { const x = fw[w]?.[d]?.[m]; if (x !== undefined) { any = true; s += x; } }); return any ? s : null; };
+  const plan = (m, d) => d < info.date ? null : whs.reduce((a, w) => a + kPlan(K, w, m, d), 0);
+  const models = PM.filter(m => whs.some(w => info.st[w]?.[m]) || dl.some(d => fact(m, d) !== null));
+  const td = (m, d) => { const f = fact(m, d), p = plan(m, d);
+    if (p === null) return `<td class="n wb-cell">${f === null ? '—' : fmtN(f)}</td>`;
+    if (f === null) return `<td class="n wb-cell fut">${p ? fmtN(p) : '·'}</td>`;
+    return `<td class="n wb-cell ${f >= p ? 'ok' : 'bad'}">${fmtN(f)} / ${fmtN(p)}</td>`; };
+  const sum = (arr) => arr.reduce((a, x) => a + (x || 0), 0);
+  const soldM = m => sum(dl.map(d => fact(m, d))), restPlanM = m => sum(dl.filter(d => d >= cut && fact(m, d) === null).map(d => plan(m, d)));
+  const head = dl.map(d => `<th class="n${d === cut ? ' today' : ''}" title="${d < info.date ? 'продано' : 'план'}">${d.slice(8, 10)}.${d.slice(5, 7)}${d < info.date ? '' : '<br><small>план</small>'}</th>`).join('');
+  const totRow = `<tr><td><b>Итого</b></td>${dl.map(d => { const f = sum(models.map(m => fact(m, d))), anyF = models.some(m => fact(m, d) !== null), p = d < info.date ? null : sum(models.map(m => plan(m, d)));
+      return `<td class="n wb-cell"><b>${p === null ? (anyF ? fmtN(f) : '—') : anyF ? fmtN(f) + ' / ' + fmtN(p) : fmtN(p)}</b></td>`; }).join('')}<td class="n"><b>${fmtN(sum(models.map(soldM)))}</b></td><td class="n"><b>${fmtN(sum(models.map(restPlanM)))}</b></td></tr>`;
+  $('#kMatrix').innerHTML = `<thead><tr><th>Модель</th>${head}<th class="n">Продано с ${K_FROM.slice(8, 10)}.${K_FROM.slice(5, 7)}</th><th class="n">Осталось продать</th></tr></thead><tbody>` +
+    models.map(m => `<tr><td><b>${esc(m)}</b></td>${dl.map(d => td(m, d)).join('')}<td class="n"><b>${fmtN(soldM(m))}</b></td><td class="n">${fmtN(restPlanM(m))}</td></tr>`).join('') + totRow + '</tbody>';
 }
 
 function renderPlan() {
