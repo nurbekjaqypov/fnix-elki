@@ -979,26 +979,27 @@ const planQ = (d, m) => { const x = planDay(d); return x ? x.q[PM.indexOf(m)] ||
 const planTot = d => { const x = planDay(d); return x ? x.q.reduce((a, b) => a + b, 0) : 0; };
 function factMap() { const f = {}; S.fact.forEach(r => { const x = (f[r.date] ||= {}); x[r.model] = (x[r.model] || 0) + num(r.qty); }); return f; }
 
-/* --- Остатки по складам и план по темпу прошлого года --- */
-const WH = ['Алматы', 'Астана'], K_END = '2026-12-31';
-const PACE = PLAN.pace || {};
-const paceW = d => PACE[d.slice(5)] ?? 0;
+/* --- Остатки по складам и план поровну по дням --- */
+const WH = ['Алматы', 'Астана'], K_END_DEF = '2026-12-27';
+// последний день продаж Kaspi (меняется на сайте, хранится строкой _end в «КаспиОстатки»); план — поровну на оставшиеся дни
+const kEnd = () => { const r = S.kstock.find(x => x.id === '_end'); return r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.end || '')) ? String(r.end) : K_END_DEF; };
+const paceW = d => d <= kEnd() ? 1 : 0;
 const isoD = x => new Date(x - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 function kStockInfo() {
-  if (!S.kstock.length) return null;
-  const date = S.kstock.map(r => String(r.date).slice(0, 10)).sort().pop(), st = {};
-  S.kstock.filter(r => String(r.date).slice(0, 10) === date).forEach(r => { (st[r.wh] ||= {})[r.model] = num(r.stock); });
+  const rows = S.kstock.filter(r => r.id !== '_end'); if (!rows.length) return null;
+  const date = rows.map(r => String(r.date).slice(0, 10)).sort().pop(), st = {};
+  rows.filter(r => String(r.date).slice(0, 10) === date).forEach(r => { (st[r.wh] ||= {})[r.model] = num(r.stock); });
   return { date, st };
 }
 function factMapWh() { const f = {}; S.fact.forEach(r => { if (!r.wh) return; ((f[r.wh] ||= {})[r.date] ||= {})[r.model] = num(r.qty); }); return f; }
-function kDaysFrom(from) { const out = []; const d = new Date(from + 'T00:00:00'), e = new Date(K_END + 'T00:00:00'); while (d <= e) { out.push(isoD(d)); d.setDate(d.getDate() + 1); } return out; }
-// План на день = остаток на утро × (доля дня в оставшемся темпе прошлого года). Внесённый факт уменьшает остаток,
+function kDaysFrom(from) { const out = []; const d = new Date(from + 'T00:00:00'), e = new Date(kEnd() + 'T00:00:00'); while (d <= e) { out.push(isoD(d)); d.setDate(d.getDate() + 1); } return out; }
+// План на день = остаток на утро / оставшиеся дни (поровну). Внесённый факт уменьшает остаток,
 // по дням без факта считается, что план выполнен — поэтому недопродажа/перепродажа сама перераспределяется на следующие дни.
 function kSchedule(info, fw, wh, m) {
   const days = kDaysFrom(info.date), W = days.map(paceW); let rest = info.st[wh]?.[m] || 0; const rows = [];
   days.forEach((d, i) => {
     const wrem = W.slice(i).reduce((a, b) => a + b, 0), lastDay = W.slice(i + 1).every(x => x <= 0);
-    const plan = rest <= 0 || W[i] <= 0 ? 0 : lastDay ? rest : Math.round(rest * W[i] / wrem);
+    const plan = rest <= 0 || W[i] <= 0 ? 0 : lastDay ? rest : Math.ceil(rest * W[i] / wrem);
     const fact = fw[wh]?.[d]?.[m];
     rows.push({ d, plan, fact, w: W[i] });
     rest -= fact !== undefined ? fact : plan;
@@ -1090,6 +1091,11 @@ $('#planVoiceText').addEventListener('keydown', e => { if (e.key === 'Enter') { 
 attachVoice($('#planVoiceBtn'), $('#planVoiceText'), $('#planVoiceStatus'), planVoiceFill);
 
 $('#kWhView').addEventListener('click', () => setTimeout(render));
+$('#kEndSave').addEventListener('click', () => {
+  const v = $('#kEnd').value; if (!v) return toast('Выберите дату');
+  put('kstock', [{ id: '_end', date: '', wh: '_end', model: '_end', end: v, updated: nowIso() }]);
+  toast('Последний день продаж Kaspi: ' + ruDate(v) + '. План пересчитан');
+});
 const kStockDateEl = $('#kStockDate');
 $('#kStockSave').addEventListener('click', () => {
   const date = kStockDateEl.value || today();
@@ -1099,6 +1105,7 @@ $('#kStockSave').addEventListener('click', () => {
 });
 function renderK() {
   const K = kCalc(), view = segVal($('#kWhView')), whs = view === 'all' ? WH : [view], t = today();
+  if (document.activeElement !== $('#kEnd')) $('#kEnd').value = kEnd();
   // редактор остатков
   if (document.activeElement?.closest?.('#kStockTable') == null) {
     if (!kStockDateEl.value) kStockDateEl.value = K?.info.date || t;
@@ -1107,10 +1114,10 @@ function renderK() {
   }
   if (!K) {
     $('#kStockInfo').textContent = '';
-    $('#kKpis').innerHTML = `<div class="kpi" style="grid-column:1/-1"><div class="l">Остатки не внесены</div><div class="s">Внесите остатки по складам ниже — и план по темпу прошлого года появится здесь.</div></div>`;
+    $('#kKpis').innerHTML = `<div class="kpi" style="grid-column:1/-1"><div class="l">Остатки не внесены</div><div class="s">Внесите остатки по складам ниже — и план поровну по дням появится здесь.</div></div>`;
     ['#kModels', '#kDays'].forEach(s => $(s).innerHTML = '<tr><td class="empty">Нет остатков</td></tr>'); chart('kDayChart', { type: 'bar', data: { labels: [], datasets: [] } }); return;
   }
-  const { info, sch, days } = K, cut = t < info.date ? info.date : t > K_END ? K_END : t;
+  const { info, sch, days } = K, cut = t < info.date ? info.date : t > kEnd() ? kEnd() : t;
   const yd = isoD(new Date(new Date(t + 'T00:00:00') - 864e5));
   const sum = (f) => whs.reduce((a, w) => a + PM.reduce((b, m) => b + f(w, m), 0), 0);
   const stock0 = sum((w, m) => info.st[w]?.[m] || 0);
@@ -1118,7 +1125,7 @@ function renderK() {
   const dayPlan = d => sum((w, m) => kPlan(K, w, m, d));
   const dayFact = d => { let any = false; const v = sum((w, m) => { const x = sch[w][m].find(y => y.d === d)?.fact; if (x !== undefined) any = true; return x || 0; }); return any ? v : null; };
   const left = stock0 - sold, daysLeft = days.filter(d => d >= cut && paceW(d) > 0 && dayFact(d) === null).length;
-  $('#kStockInfo').textContent = `Остатки на ${ruDate(info.date)} · план до конца сезона по темпу ${new Date().getFullYear() - 1} года`;
+  $('#kStockInfo').textContent = `Остатки на ${ruDate(info.date)} · план поровну до ${ruDate(kEnd())}`;
   const ydP = dayPlan(yd), ydF = dayFact(yd);
   $('#kKpis').innerHTML =
     (days.includes(yd) ? kpi(`${ruDate(yd).slice(0, 5)}: план / факт`, `${fmtN(ydP)} / ${ydF === null ? '—' : fmtN(ydF)}`, ydF === null ? '<span class="neg">факт ещё не внесён</span>' : `<span class="${ydF >= ydP ? 'pos' : 'neg'}">${pct(ydF, ydP)}</span>`) : '') +
@@ -1140,11 +1147,11 @@ function renderK() {
   // по дням
   const totW = days.reduce((a, d) => a + paceW(d), 0);
   const cell = (p, f) => `<td class="n wb-cell ${f === null ? 'fut' : f >= p ? 'ok' : 'bad'}">${f === null ? '—' : fmtN(f)} / ${fmtN(p)}</td>`;
-  $('#kDays').innerHTML = `<thead><tr><th>Дата</th>${WH.map(w => `<th class="n">${w}</th>`).join('')}<th class="n">Итого</th><th class="n">Доля дня (${new Date().getFullYear() - 1})</th></tr></thead><tbody>` +
+  $('#kDays').innerHTML = `<thead><tr><th>Дата</th>${WH.map(w => `<th class="n">${w}</th>`).join('')}<th class="n">Итого</th></tr></thead><tbody>` +
     days.filter(d => paceW(d) > 0 || dayFact(d) !== null).map(d => {
       const per = WH.map(w => { const p = PM.reduce((a, m) => a + kPlan(K, w, m, d), 0); let any = false; const f = PM.reduce((a, m) => { const x = sch[w][m].find(y => y.d === d)?.fact; if (x !== undefined) any = true; return a + (x || 0); }, 0); return [p, any ? f : null]; });
       const tp = per.reduce((a, x) => a + x[0], 0), tf = per.some(x => x[1] !== null) ? per.reduce((a, x) => a + (x[1] || 0), 0) : null;
-      return `<tr class="${d === cut ? 'today' : ''}"><td>${ruDate(d)}${d === cut ? ' <span class="tag today">сегодня</span>' : ''}</td>${per.map(([p, f]) => cell(p, f)).join('')}${cell(tp, tf).replace('<td class="n', '<td class="n b')}<td class="n">${pct(paceW(d), totW)}</td></tr>`; }).join('') + '</tbody>';
+      return `<tr class="${d === cut ? 'today' : ''}"><td>${ruDate(d)}${d === cut ? ' <span class="tag today">сегодня</span>' : ''}</td>${per.map(([p, f]) => cell(p, f)).join('')}${cell(tp, tf).replace('<td class="n', '<td class="n b')}</tr>`; }).join('') + '</tbody>';
 }
 
 function renderPlan() {
