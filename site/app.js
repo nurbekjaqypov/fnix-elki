@@ -125,8 +125,16 @@ async function loadRemote() {
     if (op.action === 'upsert') { const idx = new Map(S[k].map((r, i) => [r.id, i])); normalize(k, op.rows).forEach(r => idx.has(r.id) ? S[k][idx.get(r.id)] = r : S[k].push(r)); }
     else if (op.action === 'delete') { const set = new Set(op.ids); if (k === 'dds') S.dds.forEach(r => { if (set.has(r.id)) r.deleted = r.deleted || nowIso(); }); else S[k] = S[k].filter(r => !set.has(r.id)); }
   });
+  msImport();
   persist(); syncStatus(); render();
   return true;
+}
+// Разовый импорт факта продаж Kaspi из МойСклад (msfact.js): на каждом устройстве владельца — один раз
+function msImport() {
+  const M = window.MSFACT; if (!M || role !== 'owner' || lsGet('fnix_msfact', '') === M.v) return;
+  const rows = M.rows.map(([date, wh, model, qty]) => ({ id: date + '_' + wh + '_' + model, date, wh, model, qty, updated: nowIso() }));
+  lsSet('fnix_msfact', M.v); put('fact', rows, true);
+  toast(`Внесены продажи Kaspi из МойСклад: ${fmtN(rows.reduce((a, r) => a + r.qty, 0))} шт (${ruDate(rows[0].date).slice(0, 5)}–${ruDate(rows[rows.length - 1].date).slice(0, 5)})`);
 }
 
 /* ================= Утилиты ================= */
