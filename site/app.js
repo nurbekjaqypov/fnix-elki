@@ -125,7 +125,7 @@ async function loadRemote() {
     if (op.action === 'upsert') { const idx = new Map(S[k].map((r, i) => [r.id, i])); normalize(k, op.rows).forEach(r => idx.has(r.id) ? S[k][idx.get(r.id)] = r : S[k].push(r)); }
     else if (op.action === 'delete') { const set = new Set(op.ids); if (k === 'dds') S.dds.forEach(r => { if (set.has(r.id)) r.deleted = r.deleted || nowIso(); }); else S[k] = S[k].filter(r => !set.has(r.id)); }
   });
-  msImport();
+  msImport(); msStockImport();
   persist(); syncStatus(); render();
   return true;
 }
@@ -135,6 +135,13 @@ function msImport() {
   const rows = M.rows.map(([date, wh, model, qty]) => ({ id: date + '_' + wh + '_' + model, date, wh, model, qty, updated: nowIso() }));
   lsSet('fnix_msfact', M.v); put('fact', rows, true);
   toast(`Внесены продажи Kaspi из МойСклад: ${fmtN(rows.reduce((a, r) => a + r.qty, 0))} шт (${ruDate(rows[0].date).slice(0, 5)}–${ruDate(rows[rows.length - 1].date).slice(0, 5)})`);
+}
+// Разовый импорт остатков из МойСклад (msfact.js → MSSTOCK) в «КаспиОстатки»
+function msStockImport() {
+  const M = window.MSSTOCK; if (!M || role !== 'owner' || lsGet('fnix_msstock', '') === M.v) return;
+  const rows = M.rows.map(([wh, model, stock]) => ({ id: M.date + '_' + wh + '_' + model, date: M.date, wh, model, stock, updated: nowIso() }));
+  lsSet('fnix_msstock', M.v); put('kstock', rows, true);
+  toast(`Остатки на ${ruDate(M.date)} из МойСклад внесены: ${fmtN(rows.reduce((a, r) => a + r.stock, 0))} шт, план пересчитан`);
 }
 
 /* ================= Утилиты ================= */
