@@ -129,12 +129,20 @@ async function loadRemote() {
   persist(); syncStatus(); render();
   return true;
 }
-// Разовый импорт факта продаж Kaspi из МойСклад (msfact.js): на каждом устройстве владельца — один раз
+// Импорт факта продаж Kaspi из МойСклад (msfact.js): на каждом устройстве владельца — один раз на версию.
+// День склада заполняется, если он пуст или в нём только цифры прошлого импорта; внесённое вручную не трогаем.
 function msImport() {
   const M = window.MSFACT; if (!M || role !== 'owner' || lsGet('fnix_msfact', '') === M.v) return;
-  const rows = M.rows.map(([date, wh, model, qty]) => ({ id: date + '_' + wh + '_' + model, date, wh, model, qty, updated: nowIso() }));
-  lsSet('fnix_msfact', M.v); put('fact', rows, true);
-  toast(`Внесены продажи Kaspi из МойСклад: ${fmtN(rows.reduce((a, r) => a + r.qty, 0))} шт (${ruDate(rows[0].date).slice(0, 5)}–${ruDate(rows[rows.length - 1].date).slice(0, 5)})`);
+  const fw = factMapWh(), groups = {}, rows = [], kept = [];
+  M.rows.forEach(r => (groups[r[0] + '|' + r[1]] ||= []).push(r));
+  Object.values(groups).forEach(g => {
+    const [date, wh] = g[0], have = fw[wh]?.[date] || {};
+    const ok = Object.entries(have).every(([m, q]) => { const r = g.find(x => x[2] === m); return r && (r[3] === q || (r.length > 4 && r[4] === q)); });
+    if (!ok) { kept.push(ruDate(date).slice(0, 5) + ' ' + wh); return; }
+    g.forEach(([d, w, m, q]) => { if (have[m] !== q) rows.push({ id: d + '_' + w + '_' + m, date: d, wh: w, model: m, qty: q, updated: nowIso() }); });
+  });
+  lsSet('fnix_msfact', M.v); if (rows.length) put('fact', rows, true);
+  if (rows.length || kept.length) toast(`Продажи Kaspi из МойСклад внесены по ${ruDate(M.rows[M.rows.length - 1][0]).slice(0, 5)}` + (kept.length ? `. Не тронуты (внесено вручную): ${kept.join(', ')}` : ''));
 }
 // Разовый импорт остатков из МойСклад (msfact.js → MSSTOCK) в «КаспиОстатки»
 function msStockImport() {
