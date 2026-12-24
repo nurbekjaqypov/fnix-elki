@@ -137,7 +137,7 @@ function msImport() {
   M.rows.forEach(r => (groups[r[0] + '|' + r[1]] ||= []).push(r));
   Object.values(groups).forEach(g => {
     const [date, wh] = g[0], have = fw[wh]?.[date] || {};
-    const ok = Object.entries(have).every(([m, q]) => { const r = g.find(x => x[2] === m); return r && (r[3] === q || (r.length > 4 && r[4] === q)); });
+    const ok = Object.entries(have).every(([m, q]) => { const r = g.find(x => x[2] === m); return r && (r[3] === q || r.slice(4).includes(q)); });
     if (!ok) { kept.push(ruDate(date).slice(0, 5) + ' ' + wh); return; }
     g.forEach(([d, w, m, q]) => { if (have[m] !== q) rows.push({ id: d + '_' + w + '_' + m, date: d, wh: w, model: m, qty: q, updated: nowIso() }); });
   });
