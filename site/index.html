@@ -91,6 +91,7 @@
     <div class="top-actions"><span id="roleBadge" class="tag hidden"></span><div class="sync" id="sync"><span class="dot"></span><span id="syncText">Загрузка…</span></div><button class="btn ghost sm hidden" id="logoutBtn" title="Выйти">Выйти</button></div>
   </div>
   <nav class="tabs" id="tabs">
+    <button data-tab="daily">Күнделікті заказ</button>
     <button data-tab="kaspi" class="active">Продажи Kaspi</button>
     <button data-tab="cost">Себестоимость</button>
     <button data-tab="dds">ДДС</button>
@@ -291,6 +292,18 @@
 </section>
 
 <!-- ===== Фуры ===== -->
+<!-- ===== Күнделікті заказ (казахский, из МойСклад) ===== -->
+<section id="tab-daily" class="tab">
+  <div class="toolbar"><button class="btn gold" id="dRef">Жаңарту</button><span id="dUpd" class="hint" style="margin:0"></span></div>
+  <div id="dErr" class="alert hidden"></div>
+  <div class="card"><h3 id="dTodayH">Бүгінгі сатылым</h3><div class="kpis" id="dToday" style="margin-bottom:0"></div></div>
+  <div class="grid2">
+    <div class="card"><h3>Қоймадағы қалдық, дана</h3><div class="table-wrap"><table id="dStock"></table></div></div>
+    <div class="card"><h3>Күн сайынғы сатылым, дана</h3><div class="table-wrap"><table id="dDays"></table></div></div>
+  </div>
+  <p class="hint">Деректер МойСклад-тан тек «Жаңарту» батырмасын басқанда алынады. Модельдерді көру үшін күнді басыңыз. Алматы — «Ёлки» қоймасы; Астана — «Ёлка Астана Каспи» және «ФБС Астана ВБ Елки». Сатылым — есептен шығару; көтерме сауда мен өзі алып кету кірмейді. Сатылған күн түсініктемеден алынады («Каспи» және күні).</p>
+</section>
+
 <!-- ===== План продаж ===== -->
 <!-- ===== План WB ===== -->
 <section id="tab-wb" class="tab">
