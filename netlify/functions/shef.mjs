@@ -4,7 +4,7 @@
 // Дата продажи: склад пишет в комментарии списания «Каспи» и дату продаж (например «Каспи 24.12») — берём её;
 // если даты в комментарии нет — дата документа.
 // Алматы: в воскресенье не отправляют — если за воскресенье нет продаж, а у понедельника нет даты в комментарии,
-// продажи понедельника делятся пополам на вс и пн.
+// продажи понедельника делятся пополам на вс и пн (кроме рабочих воскресений WORK_SUNDAYS).
 // Переменная Netlify: MS_TOKEN — токен МойСклад. Вход без ПИН-кода. Каждый запрос — свежие данные (без кэша).
 export const config = { path: '/api/shef' };
 
@@ -12,6 +12,8 @@ const env = k => (globalThis.Netlify?.env?.get?.(k) ?? process.env[k] ?? '');
 const API = 'https://api.moysklad.ru/api/remap/1.2';
 const FROM = '2026-12-01';
 const CITIES = { 'Ёлки': 'almaty', 'Ёлка Астана Каспи': 'astana', 'ФБС Астана ВБ Елки': 'astana' };
+// воскресенья, когда склад в Алматы работает — понедельник после них не делим
+const WORK_SUNDAYS = new Set(['2026-12-27']);
 const KASPI = /каспи|kaspi/i;
 const NOT_SALE = /опт|самовывоз|ревизи|наличка/i;                       // не продажа Kaspi, даже если написано «Каспи»
 const OTHER = /\bwb\b|вб|фура|авто|отправка|доставка|машин/i;            // без «Каспи» — отгрузки WB и фуры
@@ -83,7 +85,7 @@ export default async () => {
     days.forEach(d => {
       if (new Date(d + 'T00:00:00Z').getUTCDay() !== 1 || dated[d]) return;
       const sun = addDay(d, -1), mon = sales[d]?.almaty;
-      if (!mon || sales[sun]?.almaty) return;
+      if (!mon || sales[sun]?.almaty || WORK_SUNDAYS.has(sun)) return;
       const s = ((sales[sun] ||= {}).almaty = {});
       Object.entries(mon).forEach(([m, q]) => { s[m] = Math.floor(q / 2); mon[m] = q - Math.floor(q / 2); });
     });
