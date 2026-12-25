@@ -35,11 +35,14 @@ let user = lsGet('fnix_user', '');
 const authed = () => !!(pin || user);
 const remote = !!CFG.API_URL;
 let role = lsGet('fnix_role', 'owner');
-const RO = () => remote && (role === 'manager' || role === 'wb');
+// шеф (Калихан): вход по своему ПИН без Apps Script, видит только «Күнделікті заказ»
+const SHEF = () => role === 'shef';
+const SHEF_PIN_HASH = '8947322b2e907d7a0c5ee4573570c7f78d029a53ee3b46b0f09889b23721f5c9';   // sha256('fnix-shef:' + ПИН)
+const RO = () => SHEF() || (remote && (role === 'manager' || role === 'wb'));
 const WBONLY = () => remote && role === 'wb';
 const ROLE_KEYS = { manager: ['leads', 'opt'], wb: ['wbfact'] };
 const canEdit = key => !RO() || (ROLE_KEYS[role] || []).includes(key);
-const whoAmI = () => !remote ? 'Владелец' : role === 'wb' ? (user || 'Сотрудник WB') : role === 'manager' ? 'Менеджер' : 'Владелец';
+const whoAmI = () => SHEF() ? 'Калихан' : !remote ? 'Владелец' : role === 'wb' ? (user || 'Сотрудник WB') : role === 'manager' ? 'Менеджер' : 'Владелец';
 let flushing = false;
 
 function normalize(key, rows) {
@@ -1425,6 +1428,7 @@ $('#dDays').addEventListener('click', e => { const tr = e.target.closest('tr.d-d
 /* ================= Навигация и рендер ================= */
 let current = lsGet('fnix_tab', 'kaspi');
 function showTab(t) {
+  if (SHEF()) t = 'daily';
   if (WBONLY() && t !== 'wb' && t !== 'daily') { if (current !== 'wb') t = 'wb'; else { $('#stopModal').classList.remove('hidden'); $('#stopOk').focus(); return; } }
   current = t; lsSet('fnix_tab', t);
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
@@ -1442,10 +1446,11 @@ function render() {
 function applyRole() {
   document.body.classList.toggle('ro', RO());
   document.body.classList.toggle('wbonly', WBONLY());
+  document.body.classList.toggle('shef', SHEF());
   if (WBONLY() && current !== 'wb' && current !== 'daily') showTab('wb');
   const b = $('#roleBadge');
-  b.textContent = whoAmI(); b.classList.toggle('hidden', !remote || !authed());
-  $('#logoutBtn').classList.toggle('hidden', !remote || !authed());
+  b.textContent = whoAmI(); b.classList.toggle('hidden', !(remote || SHEF()) || !authed());
+  $('#logoutBtn').classList.toggle('hidden', !(remote || SHEF()) || !authed());
 }
 $('#logoutBtn').addEventListener('click', () => {
   if (outbox.length && !confirm(`Не все изменения дошли до Google (${outbox.length}). Всё равно выйти?`)) return;
@@ -1464,17 +1469,29 @@ $('#loginUsers').addEventListener('click', async e => {
 });
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault(); pin = $('#pinInput').value.trim(); if (!pin) return; user = '';
+  if (await isShefPin(pin)) {
+    pin = ''; user = 'Калихан'; role = 'shef';
+    lsSet(LS.pin, ''); lsSet('fnix_user', user); lsSet('fnix_role', role);
+    $('#login').classList.add('hidden'); applyRole(); showTab('daily'); toast('Сәлеметсіз бе, Калихан!'); return;
+  }
   $('#loginErr').textContent = 'Проверяю…';
   try { const ok = await loadRemote(); if (ok !== false) { lsSet(LS.pin, pin); lsSet('fnix_user', ''); $('#login').classList.add('hidden'); applyRole(); toast('Вход: ' + whoAmI().toLowerCase()); } }
   catch { $('#loginErr').textContent = 'Нет связи с Google. Проверьте интернет.'; }
 });
+
+async function isShefPin(p) {
+  const d = String(p).replace(/\D/g, '');
+  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('fnix-shef:' + d)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') === SHEF_PIN_HASH; }
+  catch { return false; }
+}
 
 /* ================= Старт ================= */
 const cached = lsGet(LS.state, null);
 if (cached) Object.keys(S).forEach(k => S[k] = normalize(k, cached[k]));
 applyRole();
 showTab(current);
-if (!remote) syncStatus();
+if (SHEF()) { if (!authed()) showLogin(); }
+else if (!remote) syncStatus();
 else if (!authed()) showLogin();
 else loadRemote().catch(() => syncStatus());
 window.addEventListener('online', flush);
