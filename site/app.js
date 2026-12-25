@@ -1428,7 +1428,7 @@ $('#dDays').addEventListener('click', e => { const tr = e.target.closest('tr.d-d
 /* ================= Навигация и рендер ================= */
 let current = lsGet('fnix_tab', 'kaspi');
 function showTab(t) {
-  if (SHEF()) t = 'daily';
+  if (SHEF() && t !== 'daily') { if (current !== 'daily') t = 'daily'; else { $('#stopModal').classList.remove('hidden'); $('#stopOk').focus(); return; } }
   if (WBONLY() && t !== 'wb' && t !== 'daily') { if (current !== 'wb') t = 'wb'; else { $('#stopModal').classList.remove('hidden'); $('#stopOk').focus(); return; } }
   current = t; lsSet('fnix_tab', t);
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
@@ -1447,6 +1447,7 @@ function applyRole() {
   document.body.classList.toggle('ro', RO());
   document.body.classList.toggle('wbonly', WBONLY());
   document.body.classList.toggle('shef', SHEF());
+  $('#stopSub').textContent = 'Ваш доступ — только вкладка ' + (SHEF() ? '«Күнделікті заказ»' : '«План WB»') + '.';
   if (WBONLY() && current !== 'wb' && current !== 'daily') showTab('wb');
   const b = $('#roleBadge');
   b.textContent = whoAmI(); b.classList.toggle('hidden', !(remote || SHEF()) || !authed());

@@ -391,5 +391,6 @@ html,body{overflow-x:hidden}
 .d-city{font-weight:700;font-size:13px;color:var(--gold2);margin-bottom:2px}
 @media(max-width:560px){.d-det-grid{grid-template-columns:1fr;gap:10px}}
 
-/* шеф: только вкладка «Күнделікті заказ», без статуса Google */
-body.shef #tabs button:not([data-tab="daily"]),body.shef #sync{display:none!important}
+/* шеф: открывается только «Күнделікті заказ», остальные вкладки — пингвин STOP (как у WB) */
+body.shef #tabs button:not([data-tab="daily"]){opacity:.55}
+body.shef #sync{display:none!important}
