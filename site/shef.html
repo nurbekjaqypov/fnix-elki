@@ -25,7 +25,11 @@
   .card .l { font-size:13px; color:var(--ink2); }
   .card .tot { font-size:30px; font-weight:800; margin:2px 0 6px; letter-spacing:-.5px; }
   .card .tot small { font-size:14px; font-weight:600; color:var(--ink2); }
-  .card .split { display:flex; gap:12px; font-size:13.5px; }
+  .card .ml { font-size:13px; color:var(--ink2); line-height:1.6; }
+  .card .ml .m { display:inline-block; margin-right:9px; white-space:nowrap; }
+  .card .ml b { color:var(--ink); }
+  h2.first { margin-top:4px; }
+  tr.tot td { background:#fafbfa; }
   .card .split b { font-size:15px; }
   .card.today { border:2px solid var(--acc); }
   h2 { font-size:15px; margin:18px 2px 8px; }
@@ -50,13 +54,13 @@
 <body>
 <header>
   <h1>FNIX шыршалары — Kaspi сатылымы</h1>
-  <div class="sub">Алматы мен Астана бойынша күнделікті сатылым · МойСклад</div>
+  <div class="sub">Бүгінгі сатылым және қоймадағы қалдық · МойСклад</div>
 </header>
 <main>
   <div id="app">
     <div class="row"><span class="upd" id="upd"></span><button id="ref">Жаңарту</button></div>
     <div id="err" class="err hidden"></div>
-    <div id="body"><div class="spin">Жүктелуде…</div></div>
+    <div id="body"><div class="spin">«Жаңарту» батырмасын басыңыз</div></div>
   </div>
 </main>
 <script>
@@ -69,45 +73,50 @@ const dName = d => `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]}`;
 const wd = d => WD[new Date(d + 'T00:00:00Z').getUTCDay()];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 async function load() {
-  $('#ref').disabled = true; $('#err').classList.add('hidden');
+  const btn = $('#ref'); btn.disabled = true; btn.textContent = 'Жүктелуде…'; $('#err').classList.add('hidden');
   try {
     const r = await fetch('/api/shef', { cache: 'no-store' });
     const j = await r.json().catch(() => ({}));
     if (!j.ok) throw new Error(j.error === 'setup' ? 'Жүйе әлі бапталмаған (Netlify: MS_TOKEN).' : 'МойСклад-тан дерек алу мүмкін болмады. Кейінірек қайталаңыз.');
+    localStorage.setItem('fnix_shef_last', JSON.stringify(j));
     render(j);
   } catch (e) { $('#err').textContent = e.message; $('#err').classList.remove('hidden'); }
-  finally { $('#ref').disabled = false; }
-}
-function card(day, label, cls) {
-  if (!day) return '';
-  const a = sum(day.almaty), s = sum(day.astana);
-  return `<div class="card ${cls}"><div class="l">${label} · ${dName(day.d)}</div>
-    <div class="tot">${n(a + s)} <small>дана</small></div>
-    <div class="split"><span>Алматы <b>${n(a)}</b></span><span>Астана <b>${n(s)}</b></span></div></div>`;
+  finally { btn.disabled = false; btn.textContent = 'Жаңарту'; }
 }
 function models(o) {
-  return Object.entries(o).filter(([, q]) => q).sort((x, y) => y[1] - x[1]).map(([m, q]) => `<span class="m">${esc(m)} <b>${n(q)}</b></span>`).join('') || '—';
+  return Object.entries(o).filter(([, q]) => q).sort((x, y) => y[1] - x[1]).map(([m, q]) => `<span class="m">${esc(m)} <b>${n(q)}</b></span>`).join('') || '<span class="m">—</span>';
+}
+function city(name, o) {
+  return `<div class="card"><div class="l">${name}</div><div class="tot">${n(sum(o))} <small>дана</small></div><div class="ml">${models(o)}</div></div>`;
 }
 function render(j) {
   const t = new Date(j.updated);
   $('#upd').textContent = 'Жаңартылды: ' + t.toLocaleString('ru-RU', { timeZone: 'Asia/Almaty', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const days = j.days.slice().reverse();
-  const today = days.find(d => d.d === j.today), yest = days.find(d => d.d < j.today);
-  const totA = j.days.reduce((a, d) => a + sum(d.almaty), 0), totS = j.days.reduce((a, d) => a + sum(d.astana), 0);
-  let h = `<div class="cards">${card(today, 'Бүгін', 'today')}${card(yest, 'Кеше', '')}</div>`;
+  const today = j.days.find(d => d.d === j.today) || { d: j.today, almaty: {}, astana: {} };
+  let h = `<h2 class="first">Бүгінгі сатылым · ${dName(today.d)}</h2><div class="cards">${city('Алматы', today.almaty)}${city('Астана', today.astana)}</div>`;
+  // остатки по моделям
+  const st = j.stock || { almaty: {}, astana: {} };
+  const ms = [...new Set([...Object.keys(st.almaty), ...Object.keys(st.astana)])].sort((x, y) => ((st.almaty[y] || 0) + (st.astana[y] || 0)) - ((st.almaty[x] || 0) + (st.astana[x] || 0)));
+  h += `<h2>Қоймадағы қалдық, дана</h2><table><thead><tr><th>Модель</th><th>Алматы</th><th>Астана</th><th>Барлығы</th></tr></thead><tbody>`;
+  ms.forEach(m => { const a = st.almaty[m] || 0, s = st.astana[m] || 0; h += `<tr><td>${esc(m)}</td><td>${a ? n(a) : '—'}</td><td>${s ? n(s) : '—'}</td><td><b>${n(a + s)}</b></td></tr>`; });
+  h += `<tr class="tot"><td><b>Барлығы</b></td><td><b>${n(sum(st.almaty))}</b></td><td><b>${n(sum(st.astana))}</b></td><td><b>${n(sum(st.almaty) + sum(st.astana))}</b></td></tr></tbody></table>`;
+  // по дням
+  const days = j.days.slice().reverse().filter(d => d.d < j.today);
   h += `<h2>Күн сайынғы сатылым, дана</h2><table><thead><tr><th>Күні</th><th>Алматы</th><th>Астана</th><th>Барлығы</th></tr></thead><tbody>`;
   days.forEach((d, i) => {
     const a = sum(d.almaty), s = sum(d.astana);
     h += `<tr class="day${a + s ? '' : ' zero'}" data-i="${i}"><td>${dName(d.d)}<span class="wd">${wd(d.d)}</span></td><td>${n(a)}</td><td>${n(s)}</td><td>${n(a + s)}</td></tr>`;
     h += `<tr class="det hidden" data-d="${i}"><td colspan="4"><div><span class="c">Алматы:</span>${models(d.almaty)}</div><div style="margin-top:4px"><span class="c">Астана:</span>${models(d.astana)}</div></td></tr>`;
   });
-  h += `<tr><td><b>Барлығы</b></td><td><b>${n(totA)}</b></td><td><b>${n(totS)}</b></td><td><b>${n(totA + totS)}</b></td></tr></tbody></table>`;
-  h += `<div class="note">Модельдерді көру үшін күнді басыңыз.<br>Дерек көзі — МойСклад (есептен шығару). Алматы — «Ёлки» қоймасы; Астана — «Ёлка Астана Каспи» және «ФБС Астана ВБ Елки» қоймалары. Көтерме сауда мен өзі алып кету кірмейді.<br>Алматыда жексенбіде тапсырыс жөнелтілмейді, сондықтан дүйсенбідегі сатылым жексенбі мен дүйсенбіге тең бөлінеді.</div>`;
+  h += `</tbody></table>`;
+  h += `<div class="note">Деректер МойСклад-тан тек «Жаңарту» батырмасын басқанда алынады. Модельдерді көру үшін күнді басыңыз.<br>Алматы — «Ёлки» қоймасы; Астана — «Ёлка Астана Каспи» және «ФБС Астана ВБ Елки» қоймалары. Сатылым — есептен шығару; көтерме сауда мен өзі алып кету кірмейді. Сатылған күн есептен шығарудың түсініктемесінен алынады («Каспи» және күні).</div>`;
   $('#body').innerHTML = h;
 }
 $('#body').addEventListener('click', e => { const tr = e.target.closest('tr.day'); if (tr) $(`tr.det[data-d="${tr.dataset.i}"]`).classList.toggle('hidden'); });
 $('#ref').addEventListener('click', load);
-load();
+// при открытии — последний загруженный отчёт; МойСклад опрашивается только по кнопке (в первый раз — сам)
+const last = (() => { try { return JSON.parse(localStorage.getItem('fnix_shef_last') || ''); } catch { return null; } })();
+if (last && last.ok && last.stock) render(last); else load();
 </script>
 </body>
 </html>

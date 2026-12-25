@@ -1,17 +1,21 @@
-// Отчёт для шефа (страница /shef, на казахском): продажи Kaspi по дням из МойСклад.
+// Отчёт для шефа (страница /shef, на казахском): продажи Kaspi по дням и остатки по моделям из МойСклад.
 // Алматы = склад «Ёлки»; Астана = «Ёлка Астана Каспи» + «ФБС Астана ВБ Елки».
-// Продажа = списание; опт, самовывоз, ревизия, WB-отгрузки и фуры не считаются.
-// Алматы: в воскресенье не отправляют — если в воскресенье 0, продажи понедельника делятся пополам на вс и пн.
-// Переменная Netlify: MS_TOKEN — токен МойСклад. Вход без ПИН-кода (по ссылке). Ответ кэшируется на 1 минуту.
+// Продажа = списание. Опт, самовывоз, ревизия, WB-отгрузки и фуры не считаются.
+// Дата продажи: склад пишет в комментарии списания «Каспи» и дату продаж (например «Каспи 24.12») — берём её;
+// если даты в комментарии нет — дата документа.
+// Алматы: в воскресенье не отправляют — если за воскресенье нет продаж, а у понедельника нет даты в комментарии,
+// продажи понедельника делятся пополам на вс и пн.
+// Переменная Netlify: MS_TOKEN — токен МойСклад. Вход без ПИН-кода. Каждый запрос — свежие данные (без кэша).
 export const config = { path: '/api/shef' };
 
 const env = k => (globalThis.Netlify?.env?.get?.(k) ?? process.env[k] ?? '');
 const API = 'https://api.moysklad.ru/api/remap/1.2';
 const FROM = '2026-12-01';
 const CITIES = { 'Ёлки': 'almaty', 'Ёлка Астана Каспи': 'astana', 'ФБС Астана ВБ Елки': 'astana' };
-const EXCL = /опт|самовывоз|ревизи|наличка|\bwb\b|вб|фура|авто|отправка|доставка|машин/i;
-const json = (o, s = 200, cache = false) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-  ...(cache ? { 'Netlify-CDN-Cache-Control': 'public, s-maxage=60' } : {}), 'X-Robots-Tag': 'noindex' } });
+const KASPI = /каспи|kaspi/i;
+const NOT_SALE = /опт|самовывоз|ревизи|наличка/i;                       // не продажа Kaspi, даже если написано «Каспи»
+const OTHER = /\bwb\b|вб|фура|авто|отправка|доставка|машин/i;            // без «Каспи» — отгрузки WB и фуры
+const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 
 async function ms(path, token) {
   const r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + token, 'Accept-Encoding': 'gzip' } });
@@ -37,21 +41,38 @@ function model(name) {
 }
 const almatyToday = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
 const addDay = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+// дата продаж из комментария: «Каспи 24.12», «kaspi 24.12.2026», «каспи 24/12» — не позже даты документа и не раньше чем за 10 дней
+function noteDate(text, docDay) {
+  const m = String(text || '').match(/(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?/); if (!m) return null;
+  const dd = +m[1], mm = +m[2]; if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return null;
+  let y = m[3] ? +m[3] : +docDay.slice(0, 4); if (y < 100) y += 2000;
+  let d = `${y}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  if (!m[3] && d > docDay) d = `${y - 1}${d.slice(4)}`;                  // «31.12» в документе от 02.01
+  return d <= docDay && d >= addDay(docDay, -10) ? d : null;
+}
 
-export default async (req) => {
+export default async () => {
   const token = env('MS_TOKEN');
   if (!token) return json({ ok: false, error: 'setup' });
   try {
     const stores = await all('/entity/store', token);
     const today = almatyToday();
-    const sales = {};   // sales[date][city][model] = qty
+    const sales = {}, dated = {}, stock = {};   // sales[date][city][model]; dated[date] — у Алматы дата из комментария; stock[city][model]
     await Promise.all(Object.entries(CITIES).map(async ([name, city]) => {
       const st = stores.find(s => s.name === name); if (!st) return;
-      const f = encodeURIComponent(`store=${st.meta.href};moment>=${FROM} 00:00:00`);
-      const docs = await all(`/entity/loss?filter=${f}&expand=positions.assortment`, token);
+      const href = st.meta.href;
+      const [docs, rest] = await Promise.all([
+        all(`/entity/loss?filter=${encodeURIComponent(`store=${href};moment>=${FROM} 00:00:00`)}&expand=positions.assortment`, token),
+        all(`/report/stock/all?filter=${encodeURIComponent(`store=${href};stockMode=positiveOnly`)}`, token)
+      ]);
+      rest.forEach(r => { const m = model(r.name), q = Math.round(r.stock || 0); if (q > 0) { const c = (stock[city] ||= {}); c[m] = (c[m] || 0) + q; } });
       docs.forEach(d => {
-        if (EXCL.test(d.description || '')) return;
-        const day = String(d.moment).slice(0, 10);
+        const note = d.description || '', docDay = String(d.moment).slice(0, 10);
+        if (NOT_SALE.test(note)) return;
+        const kaspi = KASPI.test(note);
+        if (!kaspi && OTHER.test(note)) return;
+        const nd = kaspi ? noteDate(note, docDay) : null, day = nd || docDay;
+        if (nd && city === 'almaty') dated[day] = 1;
         (d.positions?.rows || []).forEach(p => {
           const m = model(p.assortment?.name), q = Math.round(p.quantity || 0); if (!q) return;
           const c = ((sales[day] ||= {})[city] ||= {}); c[m] = (c[m] || 0) + q;
@@ -59,15 +80,14 @@ export default async (req) => {
       });
     }));
     const days = []; for (let d = FROM; d <= today; d = addDay(d, 1)) days.push(d);
-    // Алматы: воскресенье без продаж — понедельник пополам
     days.forEach(d => {
-      if (new Date(d + 'T00:00:00Z').getUTCDay() !== 1) return;
+      if (new Date(d + 'T00:00:00Z').getUTCDay() !== 1 || dated[d]) return;
       const sun = addDay(d, -1), mon = sales[d]?.almaty;
       if (!mon || sales[sun]?.almaty) return;
       const s = ((sales[sun] ||= {}).almaty = {});
       Object.entries(mon).forEach(([m, q]) => { s[m] = Math.floor(q / 2); mon[m] = q - Math.floor(q / 2); });
     });
     const out = days.map(d => ({ d, almaty: sales[d]?.almaty || {}, astana: sales[d]?.astana || {} }));
-    return json({ ok: true, today, updated: new Date().toISOString(), days: out }, 200, true);
+    return json({ ok: true, today, updated: new Date().toISOString(), days: out, stock: { almaty: stock.almaty || {}, astana: stock.astana || {} } });
   } catch (e) { return json({ ok: false, error: 'ms', message: e.message }, 502); }
 };
