@@ -19,11 +19,24 @@ const NOT_SALE = /опт|самовывоз|ревизи|наличка/i;      
 const OTHER = /\bwb\b|вб|фура|авто|отправка|доставка|машин/i;            // без «Каспи» — отгрузки WB и фуры
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 
+// МойСклад ограничивает одновременные запросы (≈5 на аккаунт, часть занимают сотрудники):
+// не больше 2 запросов сразу, при «превышено ограничение» (429) — пауза и повтор
+let active = 0; const waiters = [];
+const slot = () => active < 2 ? (active++, Promise.resolve()) : new Promise(r => waiters.push(r));
+const release = () => { const w = waiters.shift(); if (w) w(); else active--; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function ms(path, token) {
-  const r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + token, 'Accept-Encoding': 'gzip' } });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j.errors || []).map(e => e.error).join('; ') || ('HTTP ' + r.status));
-  return j;
+  for (let attempt = 0; ; attempt++) {
+    await slot();
+    let r, j;
+    try {
+      r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + token, 'Accept-Encoding': 'gzip' } });
+      j = await r.json().catch(() => ({}));
+    } finally { release(); }
+    if (r.status === 429 && attempt < 6) { await sleep(+(r.headers.get('X-Lognex-Retry-After') || 0) || 600 * (attempt + 1)); continue; }
+    if (!r.ok) throw new Error((j.errors || []).map(e => e.error).join('; ') || ('HTTP ' + r.status));
+    return j;
+  }
 }
 async function all(path, token) {
   const out = []; let off = 0;
