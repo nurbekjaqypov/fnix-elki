@@ -5,3 +5,8 @@
   for = "/*"
   [headers.values]
     Cache-Control = "no-cache"
+
+[[redirects]]
+  from = "/shef"
+  to = "/shef.html"
+  status = 200
