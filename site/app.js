@@ -1388,7 +1388,8 @@ const KZ_MON = ['қаңтар', 'ақпан', 'наурыз', 'сәуір', 'м�
 const KZ_WD = ['Жс', 'Дс', 'Сс', 'Ср', 'Бс', 'Жм', 'Сн'];
 const kzDate = d => `${+d.slice(8, 10)} ${KZ_MON[+d.slice(5, 7) - 1]}`;
 const osum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
-const dModels = o => Object.entries(o || {}).filter(([, q]) => q).sort((x, y) => y[1] - x[1]).map(([m, q]) => `<span style="white-space:nowrap;margin-right:10px">${esc(m)} <b>${fmtN(q)}</b></span>`).join(' ') || '—';
+const dModels = o => { const e = Object.entries(o || {}).filter(([, q]) => q).sort((x, y) => y[1] - x[1]);
+  return e.length ? `<div class="d-list">${e.map(([m, q]) => `<div><span>${esc(m)}</span><b>${fmtN(q)}</b></div>`).join('')}</div>` : '<div class="d-list"><div><span>—</span></div></div>'; };
 async function loadDaily() {
   const btn = $('#dRef'); btn.disabled = true; btn.textContent = 'Жүктелуде…'; $('#dErr').classList.add('hidden');
   try {
@@ -1406,7 +1407,7 @@ function renderDaily() {
   const t = j.days.find(d => d.d === j.today) || { d: j.today, almaty: {}, astana: {} };
   $('#dTodayH').textContent = 'Бүгінгі сатылым · ' + kzDate(t.d);
   $('#dToday').innerHTML = [['Алматы', t.almaty], ['Астана', t.astana]].map(([c, o]) =>
-    `<div class="kpi hl"><div class="l">${c}</div><div class="v">${fmtN(osum(o))} дана</div><div class="s" style="line-height:1.7">${dModels(o)}</div></div>`).join('') +
+    `<div class="kpi hl"><div class="l">${c}</div><div class="v">${fmtN(osum(o))} дана</div>${dModels(o)}</div>`).join('') +
     `<div class="kpi"><div class="l">Барлығы</div><div class="v">${fmtN(osum(t.almaty) + osum(t.astana))} дана</div></div>`;
   const st = j.stock, ms = [...new Set([...Object.keys(st.almaty), ...Object.keys(st.astana)])].sort((x, y) => ((st.almaty[y] || 0) + (st.astana[y] || 0)) - ((st.almaty[x] || 0) + (st.astana[x] || 0)));
   $('#dStock').innerHTML = `<thead><tr><th>Модель</th><th class="n">Алматы</th><th class="n">Астана</th><th class="n">Барлығы</th></tr></thead><tbody>` +
@@ -1416,7 +1417,7 @@ function renderDaily() {
   $('#dDays').innerHTML = `<thead><tr><th>Күні</th><th class="n">Алматы</th><th class="n">Астана</th><th class="n">Барлығы</th></tr></thead><tbody>` +
     days.map((d, i) => { const a = osum(d.almaty), s = osum(d.astana);
       return `<tr class="d-day" data-i="${i}" style="cursor:pointer${a + s ? '' : ';opacity:.5'}"><td>${kzDate(d.d)} <small class="hint">${KZ_WD[new Date(d.d + 'T00:00:00Z').getUTCDay()]}</small></td><td class="n">${fmtN(a)}</td><td class="n">${fmtN(s)}</td><td class="n"><b>${fmtN(a + s)}</b></td></tr>` +
-        `<tr class="d-det hidden" data-d="${i}"><td colspan="4" style="font-size:12.5px"><b>Алматы:</b> ${dModels(d.almaty)}<br><b>Астана:</b> ${dModels(d.astana)}</td></tr>`; }).join('') + '</tbody>';
+        `<tr class="d-det hidden" data-d="${i}"><td colspan="4"><div class="d-det-grid"><div><div class="d-city">Алматы · ${fmtN(a)}</div>${dModels(d.almaty)}</div><div><div class="d-city">Астана · ${fmtN(s)}</div>${dModels(d.astana)}</div></div></td></tr>`; }).join('') + '</tbody>';
 }
 $('#dRef').addEventListener('click', loadDaily);
 $('#dDays').addEventListener('click', e => { const tr = e.target.closest('tr.d-day'); if (tr) $(`#dDays tr.d-det[data-d="${tr.dataset.i}"]`).classList.toggle('hidden'); });

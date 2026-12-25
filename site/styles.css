@@ -377,3 +377,16 @@ html,body{overflow-x:hidden}
 .matrix th small{font-weight:400;opacity:.7}
 .matrix th.today{color:var(--gold,#e8c26b)}
 .matrix td:first-child,.matrix th:first-child{white-space:nowrap;position:sticky;left:0;background:var(--card,#10241c);z-index:1}
+
+/* Күнделікті заказ — казахские буквы есть только в Inter, поэтому вся вкладка одним шрифтом */
+#tab-daily,#tab-daily *,.tabs button[data-tab="daily"]{font-family:Inter,system-ui,sans-serif!important}
+#tab-daily .kpi .v{font-weight:700;font-size:24px;letter-spacing:-.3px}
+#tab-daily h3{font-weight:600}
+.d-list{margin-top:10px;display:flex;flex-direction:column;gap:2px}
+.d-list>div{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px dashed rgba(255,255,255,.08);font-size:14px}
+.d-list>div:last-child{border-bottom:0}
+.d-list span{color:var(--muted)}
+.d-list b{font-variant-numeric:tabular-nums}
+.d-det-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:4px 2px 8px}
+.d-city{font-weight:700;font-size:13px;color:var(--gold2);margin-bottom:2px}
+@media(max-width:560px){.d-det-grid{grid-template-columns:1fr;gap:10px}}
